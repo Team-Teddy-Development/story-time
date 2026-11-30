@@ -102,6 +102,13 @@ story new --title "Reset password via emailed link" \
   --json
 ```
 
+When the user gives a screenshot, mockup or diagram, attach it: add
+`--image path/to/shot.png` (repeatable; PNG, JPEG, GIF or WebP, at most 5 MiB,
+10 per story). Through MCP, pass `images: [{name, data, mime_type?, alt?}]` to
+`story_create`, with `data` as base64 or a `data:` URL. The file is saved to
+`<backlogDir>/assets/<ID>/` and linked under `## Images`; commit it with the
+story. On GitHub the issue shows it once the asset is on the default branch.
+
 Then open the file it reports and add `## Out of Scope` and `## Notes`.
 Leave scores empty unless the user gave them. Estimation happens in the
 **story-estimate** skill.

@@ -977,3 +977,61 @@ fn a_pull_request_that_the_forge_does_not_open_leaves_no_branch() {
     );
     assert_eq!(fixture.stub.pulls().len(), 1);
 }
+
+/// ST-218 AC2: on a registry server the images of `story_create` are committed with the story,
+/// on its branch, as the exact bytes sent.
+#[test]
+fn story_create_commits_its_images_on_the_story_branch() {
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDRhosted-png";
+    let blob = |bytes: &[u8]| -> String {
+        let mut object = format!("blob {}\0", bytes.len()).into_bytes();
+        object.extend_from_slice(bytes);
+        ring::digest::digest(&ring::digest::SHA1_FOR_LEGACY_USE_ONLY, &object)
+            .as_ref()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+    let encoded = {
+        const ABC: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for chunk in PNG.chunks(3) {
+            let n = chunk
+                .iter()
+                .enumerate()
+                .fold(0u32, |n, (i, b)| n | (*b as u32) << (16 - 8 * i));
+            for i in 0..4 {
+                out.push(if i <= chunk.len() {
+                    ABC[(n >> (18 - 6 * i) & 63) as usize] as char
+                } else {
+                    '='
+                });
+            }
+        }
+        out
+    };
+    let fixture = Fixture::new();
+    let server = fixture.serve();
+    let created = server.ok(
+        WRITER,
+        "story_create",
+        json!({"title": "Story with a screenshot", "images": [{"name": "shot.png", "data": encoded}]}),
+    );
+    let id = text(&created["story"]["id"]).to_owned();
+    let branch = format!("story-time/{id}");
+    assert_eq!(created["state"], "proposed", "{created}");
+    assert_eq!(
+        fixture.git(&["diff", "--name-only", "main", &branch]),
+        format!("backlog/{id}.md\nbacklog/assets/{id}/1-shot.png")
+    );
+    assert_eq!(
+        fixture.git(&[
+            "rev-parse",
+            &format!("{branch}:backlog/assets/{id}/1-shot.png")
+        ]),
+        blob(PNG)
+    );
+    assert!(fixture
+        .file(&branch, &id)
+        .contains(&format!("## Images\n![shot](assets/{id}/1-shot.png)\n")));
+}

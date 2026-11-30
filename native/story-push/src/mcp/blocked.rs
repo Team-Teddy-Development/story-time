@@ -335,15 +335,14 @@ pub(super) fn propose_in(
             argv.extend(["--epic".into(), epic.clone()]);
         }
         let flags = crate::config::Flags::parse(&argv).map_err(|e| invalid("", e.message))?;
-        let made = new_story::create(&flags, &repo.dir, prefix, &date, 2, next_floor).map_err(
-            |e| match e {
+        let made = new_story::create(&flags, &[], &repo.dir, prefix, &date, 2, next_floor)
+            .map_err(|e| match e {
                 list::CreateError::Taken(_) => fail(
                     "id_taken",
                     "Another process took each id this call allocated.",
                 ),
                 list::CreateError::Other(_) => io_error("write story file"),
-            },
-        )?;
+            })?;
         let child_id = made.get("id").string();
         next_floor = next_floor.max(crate::next_id::number(&child_id, prefix).unwrap_or(0.0));
         let mut props = made.props().to_vec();

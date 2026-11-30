@@ -372,7 +372,14 @@ pub fn render_card(story: &Value, tracker: &str, config: &Value) -> Result<Value
                 labels.push(format!("feature:{}", display(&story["feature"])));
             }
             with_frontmatter_labels(&mut labels, story);
-            let body = format!("{}\n\n{}", markdown_body(story), footer(story));
+            let mut body = format!("{}\n\n{}", markdown_body(story), footer(story));
+            // ST-218: a GitHub issue cannot resolve a link relative to the story file.
+            if tracker == "github" {
+                if let Some(repo) = config["github"]["repo"].as_str() {
+                    let backlog = config["backlogDir"].as_str().unwrap_or("backlog");
+                    body = crate::story_images::github_links(&body, repo, backlog);
+                }
+            }
             let text = format!(
                 "**Title:** {title}\n**Labels:** {}\n\n{body}",
                 labels

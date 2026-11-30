@@ -8,6 +8,7 @@ use crate::{
     lenient_story::{trim, Js},
     list::{self, backlog_dir, CreateError},
     next_id::{format_id, next_id, number},
+    story_images::{self, Image},
     Failure,
 };
 use chrono::Utc;
@@ -27,9 +28,11 @@ pub fn run(args: &[String]) -> Result<String, Failure> {
         None => std::env::var("STORY_TIME_PREFIX")
             .unwrap_or_else(|_| settings["prefix"].as_str().unwrap_or("ST").to_owned()),
     };
+    let images = read_images(&flags)?;
     let _lock = adoption_apply::lock_for_write(&loaded.root)?;
     let date = Utc::now().format("%Y-%m-%d").to_string();
-    let story = create(&flags, &dir, &prefix, &date, usize::MAX, 0.0).map_err(String::from)?;
+    let story =
+        create(&flags, &images, &dir, &prefix, &date, usize::MAX, 0.0).map_err(String::from)?;
     let id = story.get("id").string();
     Ok(if flags.has("json") {
         format!("{}\n", story.json())
@@ -38,12 +41,26 @@ pub fn run(args: &[String]) -> Result<String, Failure> {
     })
 }
 
+/// The images that `--image PATH` names, each validated, before anything is written (ST-218).
+fn read_images(flags: &Flags) -> Result<Vec<Image>, String> {
+    let paths = flags.values("image").unwrap_or_default();
+    story_images::check_count(paths.len())?;
+    paths
+        .iter()
+        .map(|path| Image::from_file(Path::new(path)))
+        .collect()
+}
+
 /// `createStory` followed by `FileSystemStoryRepository.save`, except that an id another process
 /// took after `next_id` read the backlog is skipped instead of overwritten, for at most
 /// `attempts` ids; then the last id taken is the error. The number of the id is above `floor`,
 /// for a caller that knows ids the backlog directory does not hold.
+///
+/// `images` are already validated. They are written after the story file, under its id; a
+/// failed image write removes the story file again, so the call is all or nothing (ST-218).
 pub(crate) fn create(
     flags: &Flags,
+    images: &[Image],
     dir: &Path,
     prefix: &str,
     date: &str,
@@ -70,7 +87,7 @@ pub(crate) fn create(
         .map(|a| format!("- [ ] {a}"))
         .collect::<Vec<_>>()
         .join("\n");
-    let mut sections = Vec::new();
+    let mut sections: Vec<(String, Js)> = Vec::new();
     if kind == "spike" {
         let question = flags
             .value("question")
@@ -95,9 +112,27 @@ pub(crate) fn create(
     for _ in 0..attempts {
         let next = next_id(dir, prefix).map_err(CreateError::Other)?;
         let n = number(&next, prefix).unwrap_or(0.0).max(taken.0 + 1.0);
-        let story = draft(flags, &format_id(prefix, n), title, kind, date, &sections);
+        let id = format_id(prefix, n);
+        let mut with_images = sections.clone();
+        if !images.is_empty() {
+            let at = with_images.len() - 1;
+            with_images.insert(
+                at,
+                (
+                    story_images::SECTION.into(),
+                    text(&story_images::section(&id, images)),
+                ),
+            );
+        }
+        let story = draft(flags, &id, title, kind, date, &with_images);
         match list::create(dir, &story) {
-            Ok(()) => return Ok(story),
+            Ok(()) => {
+                if let Err(error) = story_images::save(dir, &id, images) {
+                    let _ = std::fs::remove_file(dir.join(format!("{id}.md")));
+                    return Err(CreateError::Other(error));
+                }
+                return Ok(story);
+            }
             Err(CreateError::Taken(message)) => taken = (n, message),
             Err(error) => return Err(error),
         }
