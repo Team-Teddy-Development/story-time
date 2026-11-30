@@ -185,7 +185,7 @@ fn real_push_links_a_colon_title_and_writes_only_the_link() {
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let date = chrono::Utc::now().format("%Y-%m-%d").to_string();
     let written = fs::read_to_string(s.0.join("backlog/ST-001.md")).unwrap();
-    // ST-219: the link also records the hash of the content it sent.
+    // ST-221: the link also records the hash of the content it sent.
     let hash = written
         .lines()
         .find_map(|l| l.strip_prefix("tracker_hash: "))

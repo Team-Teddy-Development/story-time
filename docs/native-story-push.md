@@ -32,7 +32,7 @@ To recover the previous installation, restore the saved executable or symlink an
 
 Sync policy still applies during dry-run. Projects with sync off reject push. For a project with sync enabled, an empty backlog produces `{"ok":true,"plan":[]}` without a token, tracker process, or network request. An empty non-dry push also performs no operations.
 
-## Idempotent push (ST-219)
+## Idempotent push (ST-221)
 
 Every push that creates, links or updates a tracker item records `tracker_hash` in the card: a hash of what the tracker receives (the card without `remote_url`, `updated`, `pending_create`, `tracker_hash` and the Changelog section, plus the rendered tracker card). A later push of a linked card whose content still matches its hash plans `unchanged`, makes no tracker call and leaves the card bytes alone; `--json` lists it under `unchanged`. An update writes back only the new hash (and a changed `remote_url`), never an "updated tracker item" changelog line or a new `updated` date. `story push --force` resends an unchanged card.
 

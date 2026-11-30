@@ -1,4 +1,4 @@
-//! ST-219: the content hash a card records when push syncs it to the tracker.
+//! ST-221: the content hash a card records when push syncs it to the tracker.
 //!
 //! The hash covers what the tracker receives: the card without its push bookkeeping, and the
 //! rendered tracker card, so a renderer or settings change also counts as a change. A card whose

@@ -119,7 +119,7 @@ fn publish_new_story_once() {
             "{}",
             String::from_utf8_lossy(&out.stderr)
         );
-        // ST-219: the second push finds the card already in sync.
+        // ST-221: the second push finds the card already in sync.
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(stdout.contains(expected), "{stdout}");
     }

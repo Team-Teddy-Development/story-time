@@ -411,7 +411,7 @@ fn sync(repo: &Repo, tracker: &mut dyn MergeTracker, settings: &Settings, report
     let mut selected: BTreeSet<String> = changed.clone();
     selected.extend(named_ids.iter().cloned());
     for id in &selected {
-        // ST-219: a card whose range changed only push bookkeeping is already on its issue.
+        // ST-221: a card whose range changed only push bookkeeping is already on its issue.
         if !named_ids.contains(id) && only_bookkeeping_changed(repo, &start, id) {
             report.skipped.push((id.clone(), "unchanged".into()));
             continue;

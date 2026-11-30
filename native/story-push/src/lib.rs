@@ -253,7 +253,7 @@ fn plans(ctx: &Context, flags: &config::Flags) -> Result<Vec<Planned>, Failure> 
             .is_some_and(|s| ["done", "split", "archived"].contains(&s));
         let pending = story.get(PENDING_CREATE).is_some_and(|v| !v.is_null());
         let action = if remote.is_some() && !force && fingerprint.in_sync(&story) {
-            // ST-219: the tracker already holds this content.
+            // ST-221: the tracker already holds this content.
             "unchanged"
         } else if remote.is_some() {
             "update"
@@ -372,7 +372,7 @@ fn with_unchanged(mut result: Value, plan: &[Planned]) -> Value {
 
 /// The card push writes back after `action`. A create or link records the new item in the
 /// changelog; an update changes only push bookkeeping, so an unchanged card is never rewritten
-/// with a new changelog line (ST-219).
+/// with a new changelog line (ST-221).
 fn write_back(story: &Value, action: &str, r: &Remote, date: &str) -> Result<Value, String> {
     if action != "update" {
         return story::link(story, &r.remote_id, &r.url, date, action);
