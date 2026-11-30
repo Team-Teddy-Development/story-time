@@ -28,6 +28,7 @@ pub mod note;
 mod org_index;
 pub mod otlp;
 pub mod planning;
+pub mod pr_plan;
 pub mod rank;
 pub(crate) mod refined;
 pub mod secret;
