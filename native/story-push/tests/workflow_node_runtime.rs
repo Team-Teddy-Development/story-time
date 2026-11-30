@@ -21,7 +21,12 @@ fn workflows() -> Vec<(String, String)> {
     let mut files: Vec<_> = fs::read_dir(&dir)
         .unwrap()
         .map(|entry| entry.unwrap().path())
-        .filter(|path| matches!(path.extension().and_then(|e| e.to_str()), Some("yml" | "yaml")))
+        .filter(|path| {
+            matches!(
+                path.extension().and_then(|e| e.to_str()),
+                Some("yml" | "yaml")
+            )
+        })
         .collect();
     files.sort();
     assert!(!files.is_empty(), "no workflows under {}", dir.display());
@@ -40,7 +45,12 @@ fn uses_refs(text: &str) -> Vec<(String, String)> {
         .filter_map(|line| {
             let rest = line.trim_start().trim_start_matches("- ").trim_start();
             let value = rest.strip_prefix("uses:")?.trim();
-            let value = value.split('#').next().unwrap().trim().trim_matches(['\'', '"']);
+            let value = value
+                .split('#')
+                .next()
+                .unwrap()
+                .trim()
+                .trim_matches(['\'', '"']);
             let (action, git_ref) = value.split_once('@')?;
             Some((action.to_string(), git_ref.to_string()))
         })
@@ -77,5 +87,9 @@ fn every_javascript_action_runs_on_node24() {
             }
         }
     }
-    assert!(stale.is_empty(), "actions still on Node.js 20:\n{}", stale.join("\n"));
+    assert!(
+        stale.is_empty(),
+        "actions still on Node.js 20:\n{}",
+        stale.join("\n")
+    );
 }
