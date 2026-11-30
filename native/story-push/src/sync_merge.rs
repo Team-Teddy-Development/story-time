@@ -454,6 +454,8 @@ fn sync(repo: &Repo, tracker: &mut dyn MergeTracker, settings: &Settings, report
                         if !selected.contains(&id) {
                             mirror(repo, tracker, &id, report);
                         }
+                        // ST-163: the merge comment covers this card, so it gets no state comment.
+                        named_ids.insert(id);
                     }
                     Ok(None) => {
                         report
