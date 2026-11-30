@@ -4,7 +4,12 @@
 //! [`MAX_BYTES`], and a story takes at most [`MAX_IMAGES`]. The files land in
 //! `<backlogDir>/assets/<ID>/<n>-<slug>.<ext>` and the story links them from `## Images` with a
 //! path relative to the story file, so the link works in the repository as it stands.
+//!
+//! ST-219: `story set --image` adds images to a story that exists through [`attach`], a small
+//! saga: validate, write the assets, save the story through a [`StoryStore`]; when the save
+//! fails, the compensation removes the assets it wrote.
 
+use crate::lenient_story::{append_changelog, Js};
 use std::{
     fs,
     io::{self, Read},
@@ -170,10 +175,15 @@ fn relative(id: &str, index: usize, image: &Image) -> String {
 
 /// The body of the `## Images` section of story `id`: one markdown image per line.
 pub(crate) fn section(id: &str, images: &[Image]) -> String {
+    section_from(id, 0, images)
+}
+
+/// The `## Images` lines of `images` numbered from image `start` (0-based) onward.
+fn section_from(id: &str, start: usize, images: &[Image]) -> String {
     images
         .iter()
         .enumerate()
-        .map(|(i, image)| format!("![{}]({})", image.alt, relative(id, i, image)))
+        .map(|(i, image)| format!("![{}]({})", image.alt, relative(id, start + i, image)))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -182,6 +192,11 @@ pub(crate) fn section(id: &str, images: &[Image]) -> String {
 /// replaced. On any failure the files this call wrote are removed again, so the caller can
 /// treat the write as all or nothing and compensate for the story file it made.
 pub(crate) fn save(dir: &Path, id: &str, images: &[Image]) -> Result<Vec<PathBuf>, String> {
+    save_from(dir, id, 0, images)
+}
+
+/// [`save`], numbering the files from image `start` (0-based) onward.
+fn save_from(dir: &Path, id: &str, start: usize, images: &[Image]) -> Result<Vec<PathBuf>, String> {
     if images.is_empty() {
         return Ok(Vec::new());
     }
@@ -194,7 +209,7 @@ pub(crate) fn save(dir: &Path, id: &str, images: &[Image]) -> Result<Vec<PathBuf
     let outcome = (|| -> io::Result<()> {
         fs::create_dir_all(&folder)?;
         for (i, image) in images.iter().enumerate() {
-            let path = folder.join(file_name(i, image));
+            let path = folder.join(file_name(start + i, image));
             let mut file = fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -212,6 +227,111 @@ pub(crate) fn save(dir: &Path, id: &str, images: &[Image]) -> Result<Vec<PathBuf
             Err(format!("{}: {e}", folder.display()))
         }
     }
+}
+
+/// Where [`attach`] saves the story: the port that `story set` fills with the backlog directory.
+pub(crate) trait StoryStore {
+    fn save(&self, story: &Js) -> Result<(), String>;
+}
+
+/// The images already filed for story `id`: how many files `assets/<id>/` holds, and the highest
+/// `<n>` among their `<n>-` prefixes, so a new image never takes a number in use.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Filed {
+    count: usize,
+    last: usize,
+}
+
+fn filed(dir: &Path, id: &str) -> Result<Filed, String> {
+    let folder = dir.join(ASSETS).join(id);
+    let entries = match fs::read_dir(&folder) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Filed::default()),
+        Err(e) => return Err(format!("{}: {e}", folder.display())),
+    };
+    let mut seen = Filed::default();
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("{}: {e}", folder.display()))?;
+        if !entry.path().is_file() {
+            continue;
+        }
+        seen.count += 1;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if let Some(n) = name
+            .split_once('-')
+            .and_then(|(n, _)| n.parse::<usize>().ok())
+        {
+            seen.last = seen.last.max(n);
+        }
+    }
+    Ok(seen)
+}
+
+/// `story` with `lines` appended to its `## Images` section, which is made just before
+/// `## Changelog` (or last) when the story has none.
+fn with_section(story: &Js, lines: &str) -> Js {
+    let mut sections = story.get("sections").props().to_vec();
+    match sections.iter_mut().find(|(k, _)| k == SECTION) {
+        Some((_, body)) => {
+            let prev = body.string();
+            let prev = prev.trim_end();
+            *body = Js::Str(if prev.is_empty() {
+                lines.to_owned()
+            } else {
+                format!("{prev}\n{lines}")
+            });
+        }
+        None => {
+            let at = sections
+                .iter()
+                .position(|(k, _)| k == "Changelog")
+                .unwrap_or(sections.len());
+            sections.insert(at, (SECTION.into(), Js::Str(lines.to_owned())));
+        }
+    }
+    let mut next = story.props().to_vec();
+    Js::set(&mut next, "sections", Js::Obj(sections));
+    Js::Obj(next)
+}
+
+/// Adds validated `images` to an existing `story` (ST-219) and saves it through `store`.
+///
+/// The saga: refuse past [`MAX_IMAGES`] filed images, write the assets numbered after the ones
+/// filed, link them under `## Images` with one changelog line each (dated `date`), then save the
+/// story. When the save fails, the compensation removes the assets this call wrote, so the
+/// backlog is left as it was. With no images the story is saved as given.
+pub(crate) fn attach(
+    dir: &Path,
+    story: &Js,
+    images: &[Image],
+    date: &str,
+    store: &dyn StoryStore,
+) -> Result<Js, String> {
+    if images.is_empty() {
+        store.save(story)?;
+        return Ok(story.clone());
+    }
+    let id = story.get("id").string();
+    if !crate::valid_id(&id) {
+        return Err(format!("Invalid story id: {id}"));
+    }
+    let already = filed(dir, &id)?;
+    check_count(already.count + images.len())?;
+
+    let mut next = with_section(story, &section_from(&id, already.last, images));
+    for (i, image) in images.iter().enumerate() {
+        let line = format!("image added {}", relative(&id, already.last + i, image));
+        next = append_changelog(&next, &line, date);
+    }
+
+    let folder = dir.join(ASSETS).join(&id);
+    let made_folder = !folder.exists();
+    let written = save_from(dir, &id, already.last, images)?;
+    if let Err(error) = store.save(&next) {
+        remove(&written, made_folder.then_some(folder.as_path()));
+        return Err(error);
+    }
+    Ok(next)
 }
 
 /// Removes `files`, then `folder` (and the `assets` directory above it) when they are empty.
@@ -343,6 +463,119 @@ mod tests {
         let written = save(&dir, "ST-002", &[a]).unwrap();
         assert_eq!(written, [dir.join("assets/ST-002/1-a.png")]);
         assert!(save(&dir, "../x", &[]).unwrap().is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    struct FailingStore;
+    impl StoryStore for FailingStore {
+        fn save(&self, _: &Js) -> Result<(), String> {
+            Err("disk full".into())
+        }
+    }
+    struct KeepingStore(std::cell::RefCell<Option<Js>>);
+    impl StoryStore for KeepingStore {
+        fn save(&self, story: &Js) -> Result<(), String> {
+            *self.0.borrow_mut() = Some(story.clone());
+            Ok(())
+        }
+    }
+
+    fn story(id: &str, sections: Vec<(&str, &str)>) -> Js {
+        Js::Obj(vec![
+            ("id".into(), Js::Str(id.into())),
+            (
+                "sections".into(),
+                Js::Obj(
+                    sections
+                        .into_iter()
+                        .map(|(k, v)| (k.to_owned(), Js::Str(v.into())))
+                        .collect(),
+                ),
+            ),
+        ])
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("story-attach-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    // ST-219 AC4: the compensation of the attach saga.
+    #[test]
+    fn attach_removes_the_assets_it_wrote_when_the_story_cannot_be_saved() {
+        let dir = scratch("fail");
+        let image = Image::from_bytes("a.png", PNG.to_vec(), None, None).unwrap();
+        let before = story("ST-001", vec![("Changelog", "- 2026-01-01 created")]);
+        let error =
+            attach(&dir, &before, &[image.clone()], "2026-01-02", &FailingStore).unwrap_err();
+        assert!(error.contains("disk full"), "{error}");
+        assert!(!dir.join(ASSETS).exists(), "a new assets folder is removed");
+
+        fs::create_dir_all(dir.join("assets/ST-001")).unwrap();
+        fs::write(dir.join("assets/ST-001/1-old.png"), PNG).unwrap();
+        attach(&dir, &before, &[image], "2026-01-02", &FailingStore).unwrap_err();
+        assert!(!dir.join("assets/ST-001/2-a.png").exists());
+        assert_eq!(fs::read(dir.join("assets/ST-001/1-old.png")).unwrap(), PNG);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn attach_numbers_after_the_filed_images_and_merges_the_section() {
+        let dir = scratch("ok");
+        fs::create_dir_all(dir.join("assets/ST-001")).unwrap();
+        fs::write(dir.join("assets/ST-001/3-old.png"), PNG).unwrap();
+        let before = story(
+            "ST-001",
+            vec![
+                ("Story", "s"),
+                ("Images", "![old](assets/ST-001/3-old.png)"),
+                ("Changelog", "- 2026-01-01 created"),
+            ],
+        );
+        let image = Image::from_bytes("new.png", PNG.to_vec(), None, None).unwrap();
+        let store = KeepingStore(Default::default());
+        let saved = attach(&dir, &before, &[image], "2026-01-02", &store).unwrap();
+        assert_eq!(store.0.borrow().as_ref(), Some(&saved));
+        assert!(dir.join("assets/ST-001/4-new.png").exists());
+        let sections = saved.get("sections");
+        assert_eq!(
+            sections.get("Images").string(),
+            "![old](assets/ST-001/3-old.png)\n![new](assets/ST-001/4-new.png)"
+        );
+        assert_eq!(
+            sections.get("Changelog").string(),
+            "- 2026-01-01 created\n- 2026-01-02 image added assets/ST-001/4-new.png"
+        );
+
+        let plain = story("ST-002", vec![("Story", "s"), ("Changelog", "- c")]);
+        let image = Image::from_bytes("x.gif", b"GIF89a..".to_vec(), None, None).unwrap();
+        let saved = attach(&dir, &plain, &[image], "2026-01-02", &store).unwrap();
+        let keys: Vec<&str> = saved
+            .get("sections")
+            .props()
+            .iter()
+            .map(|(k, _)| k.as_str())
+            .collect();
+        assert_eq!(keys, ["Story", "Images", "Changelog"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn attach_refuses_past_ten_filed_images_before_writing() {
+        let dir = scratch("count");
+        fs::create_dir_all(dir.join("assets/ST-001")).unwrap();
+        for n in 1..=10 {
+            fs::write(dir.join(format!("assets/ST-001/{n}-x.png")), PNG).unwrap();
+        }
+        let image = Image::from_bytes("a.png", PNG.to_vec(), None, None).unwrap();
+        let before = story("ST-001", vec![("Changelog", "- c")]);
+        let store = KeepingStore(Default::default());
+        let error = attach(&dir, &before, &[image], "2026-01-02", &store).unwrap_err();
+        assert!(error.contains("at most 10 images"), "{error}");
+        assert!(store.0.borrow().is_none());
+        assert!(!dir.join("assets/ST-001/11-a.png").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 

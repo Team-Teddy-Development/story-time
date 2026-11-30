@@ -1,5 +1,9 @@
 //! `story set <id> key=value... [--note N] [--force]`: Node's `updateStory`, which coerces each
 //! field, gates a move to `ready` on the lint, and logs the change in the changelog.
+//!
+//! ST-219: `--image PATH` (repeatable) adds images to the story through
+//! [`story_images::attach`]. The images are validated before the lock is taken, and with an
+//! image the `key=value` pairs may be left out; without either, the usage is Node's.
 
 use crate::{
     adoption_apply, blocked,
@@ -10,6 +14,7 @@ use crate::{
     list,
     new_story::TYPES,
     org_index::OrgIndex,
+    story_images::{self, Image, StoryStore},
     Failure,
 };
 use chrono::Utc;
@@ -37,8 +42,11 @@ pub fn run(args: &[String]) -> Result<String, Failure> {
     let settings =
         config::parse(&loaded.raw).map_err(|e| format!("{}: {e}", loaded.path.display()))?;
     let dir = list::backlog_dir(flags.value("dir"), &loaded.root, &settings)?;
+    let image_paths = flags.values("image").unwrap_or_default();
     let (id, pairs) = match flags.positional.split_first() {
-        Some((id, pairs)) if !id.is_empty() && !pairs.is_empty() => (id, pairs),
+        Some((id, pairs)) if !id.is_empty() && (!pairs.is_empty() || !image_paths.is_empty()) => {
+            (id, pairs)
+        }
         _ => return Err(usage("Usage: story set <id> key=value...".into())),
     };
     let mut parsed = Vec::new();
@@ -48,48 +56,72 @@ pub fn run(args: &[String]) -> Result<String, Failure> {
             _ => return Err(usage(format!("Expected key=value, got \"{pair}\"."))),
         }
     }
+    let images = read_images(&image_paths)?;
     let _lock = adoption_apply::lock_for_write(&loaded.root)?;
     let current = list::get(&dir, id)?.ok_or_else(|| format!("Story {id} not found."))?;
     let note = flags.value("note");
-    let change = apply(
-        &current,
-        &changes(&parsed),
-        note,
-        flags.has("force"),
-        &dir,
-        &loaded.root,
-        None,
-    )
-    .map_err(|refusal| match refusal {
-        Refusal::Immutable(key) => format!("Field \"{key}\" cannot be set directly."),
-        Refusal::Invalid(message) | Refusal::Other(message) => message,
-        Refusal::NotReady(findings) => format!(
-            "{id} is not ready:\n{}",
-            findings
-                .iter()
-                .map(|f| format!("  {}: {}", f.rule, f.message))
-                .collect::<Vec<_>>()
-                .join("\n")
-        ),
-    })?;
+    let changed = if pairs.is_empty() {
+        current.clone()
+    } else {
+        apply(
+            &current,
+            &changes(&parsed),
+            note,
+            flags.has("force"),
+            &dir,
+            &loaded.root,
+            None,
+        )
+        .map_err(|refusal| match refusal {
+            Refusal::Immutable(key) => format!("Field \"{key}\" cannot be set directly."),
+            Refusal::Invalid(message) | Refusal::Other(message) => message,
+            Refusal::NotReady(findings) => format!(
+                "{id} is not ready:\n{}",
+                findings
+                    .iter()
+                    .map(|f| format!("  {}: {}", f.rule, f.message))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            ),
+        })?
+        .story
+    };
     let done = |s: &Js| s.get("status").string() == "done";
-    let unblocked = if done(&change.story) && !done(&current) {
+    let unblocked = if done(&changed) && !done(&current) {
         blocked::unblocked(&list::stories(&dir, None)?, id)
     } else {
         Vec::new()
     };
-    list::save(&dir, &change.story)?;
-    let mut out = format!("{} updated.\n", change.story.get("id").string());
+    let date = Utc::now().format("%Y-%m-%d").to_string();
+    let saved = story_images::attach(&dir, &changed, &images, &date, &Backlog(&dir))?;
+    let mut out = format!("{} updated.\n", saved.get("id").string());
     for parent in &unblocked {
         list::save(&dir, parent)?;
         let parent = parent.get("id").string();
         out.push_str(&format!("{parent} unblocked: every dependency is done.\n"));
     }
     Ok(if flags.has("json") {
-        format!("{}\n", change.story.json())
+        format!("{}\n", saved.json())
     } else {
         out
     })
+}
+
+/// The images that `--image PATH` names, each validated, before anything is written (ST-219).
+fn read_images(paths: &[&str]) -> Result<Vec<Image>, String> {
+    story_images::check_count(paths.len())?;
+    paths
+        .iter()
+        .map(|path| Image::from_file(Path::new(path)))
+        .collect()
+}
+
+/// The backlog directory as the [`StoryStore`] of the attach saga.
+struct Backlog<'a>(&'a Path);
+impl StoryStore for Backlog<'_> {
+    fn save(&self, story: &Js) -> Result<(), String> {
+        list::save(self.0, story)
+    }
 }
 
 /// Requested `key=value` pairs in `story set`'s order: `-` in a key reads as `_`, a repeated key

@@ -45,6 +45,15 @@ decides what happens next:
   story set ST-012 status=refined --note "added lockout criterion; needs readiness review"
   ```
 
+- **Images** go through the CLI too. `--image` (repeatable; PNG, JPEG, GIF or
+  WebP, at most 5 MiB, 10 per story) copies the file to
+  `<backlogDir>/assets/<ID>/`, numbered after the images the story already has,
+  appends it to `## Images`, and logs one changelog line per image:
+
+  ```bash
+  story set ST-012 --image ~/shots/lockout-toast.png
+  ```
+
 - **Sections** (Story, Acceptance Criteria, Notes, Out of Scope): edit the
   file directly, then record why:
 

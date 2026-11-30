@@ -108,6 +108,8 @@ When the user gives a screenshot, mockup or diagram, attach it: add
 `story_create`, with `data` as base64 or a `data:` URL. The file is saved to
 `<backlogDir>/assets/<ID>/` and linked under `## Images`; commit it with the
 story. On GitHub the issue shows it once the asset is on the default branch.
+An image that turns up after the story exists goes on with
+`story set <id> --image PATH`.
 
 Then open the file it reports and add `## Out of Scope` and `## Notes`.
 Leave scores empty unless the user gave them. Estimation happens in the

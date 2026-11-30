@@ -574,6 +574,7 @@ story lint                   # INVEST / Definition of Ready, exit 1 on errors
 story rank --limit 5         # WSJF over ready, unblocked stories
 story set ST-001 size=3 value=8 time_criticality=5 risk_reduction=3 --note "poker 3/3/5"
 story set ST-001 status=ready  # refused unless lint passes
+story set ST-001 --image ~/shots/after.png   # adds backlog/assets/ST-001/<n>-after.png, linked under ## Images
 story split ST-004 --from children.json   # saga: all children or none
 story stats
 story export ST-001 --format github
