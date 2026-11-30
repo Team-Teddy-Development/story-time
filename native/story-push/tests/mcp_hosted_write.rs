@@ -1202,3 +1202,44 @@ mod edit_criteria {
         assert!(result.get("error").is_some(), "{result}");
     }
 }
+
+/// ST-226 (#374): a write fails with the error of an unavailable repository only when its
+/// story needs that repository. A link the write adds counts, so the server never proposes a
+/// link that it could not check.
+#[test]
+fn a_write_fails_only_when_its_story_needs_an_unavailable_repository() {
+    let fixture = Fixture::new();
+    let registry = fixture.base.join("registry.toml");
+    let gone = format!(
+        "\n[[repo]]\nkey = \"gone\"\nclone = \"file://{}/up/gone\"\nforge = \"github\"\nprefixes = [\"GX\"]\n",
+        fixture.base.display()
+    );
+    let text = fs::read_to_string(&registry).unwrap() + &gone;
+    fs::write(&registry, text).unwrap();
+    let server = fixture.serve();
+    let core = |id: &str| json!({"repository": "core", "id": id});
+    let before = server.ok(READER, "story_show", core("VC-109"));
+
+    let linked = server.call(
+        WRITER,
+        "story_update",
+        json!({"repository": "core", "id": "VC-109", "expected_sha256": before["sha256"], "set": {"depends_on": "GX-001"}}),
+    );
+    assert_eq!(
+        linked["error"]["code"], "repository_unavailable",
+        "{linked}"
+    );
+    assert_eq!(linked["error"]["details"]["repository"], "gone");
+    assert_eq!(
+        fixture.head("story-time/VC-109"),
+        None,
+        "nothing is proposed"
+    );
+
+    let renamed = server.ok(
+        WRITER,
+        "story_update",
+        json!({"repository": "core", "id": "VC-109", "expected_sha256": before["sha256"], "set": {"title": "Roster API v2"}}),
+    );
+    assert_eq!(renamed["state"], "proposed", "{renamed}");
+}

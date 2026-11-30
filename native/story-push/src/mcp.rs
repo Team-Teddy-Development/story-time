@@ -684,20 +684,25 @@ impl Server {
     ///
     /// A server with a registry builds the org of the repository `of` from it: every registered
     /// repository of that org at the head of its default branch, with the prefixes that the
-    /// registry declares. A repository that the server cannot read fails the call, because a
-    /// link into it cannot be checked. A repository of another org is not part of the index, so
-    /// no link resolves into it.
-    fn org(&self, of: &str) -> Result<Option<OrgIndex>, ToolError> {
+    /// registry declares. A repository that the server cannot read is kept as unreadable with
+    /// its error (ST-226): only a story that needs it fails, through [`Org::need`]. A repository
+    /// of another org is not part of the index, so no link resolves into it.
+    fn org(&self, of: &str) -> Result<Option<Org>, ToolError> {
         let keys = self.org_keys(of);
         if self.keys().len() < 2 && self.workspace.is_none() {
             return Ok(None);
         }
         let mut repos = Vec::new();
+        let mut unreadable = Vec::new();
         for key in keys {
             let named = Map::from_iter([("repository".to_owned(), json!(key))]);
             let repo = match self.open(&named) {
                 Ok(repo) => repo,
                 Err(error) if error.code == "not_configured" => continue,
+                Err(error) if error.code == "repository_unavailable" && key != of => {
+                    unreadable.push((key, error));
+                    continue;
+                }
                 Err(error) => return Err(error),
             };
             let (stories, _) = repo.stories()?;
@@ -707,7 +712,13 @@ impl Server {
                 stories,
             });
         }
-        Ok(Some(OrgIndex::new(repos)))
+        let index = unreadable
+            .iter()
+            .fold(OrgIndex::new(repos), |index, (key, _)| {
+                let prefixes = self.declared(key).unwrap_or_default().to_vec();
+                index.with_unreadable(key.clone(), prefixes)
+            });
+        Ok(Some(Org { index, unreadable }))
     }
 
     /// The keys of the repositories in the org of the repository `of`. The local roots of a
@@ -733,6 +744,40 @@ impl Server {
         let repos = self.workspace.as_ref()?.repos();
         let repo = repos.iter().find(|repo| repo.key == key)?;
         Some(&repo.prefixes)
+    }
+}
+
+/// The org of a repository and the repositories of it that the server could not read, each
+/// with its error (ST-226). An unreadable repository is unknown, not empty.
+struct Org {
+    index: OrgIndex,
+    unreadable: Vec<(String, ToolError)>,
+}
+
+impl Org {
+    /// Fails with the error of an unreadable repository when the story `story` needs it: it
+    /// links or names an id that repository could hold, or it is a spike whose dependents it
+    /// could hold. `extra` are more ids the call links the story to.
+    fn need(&self, story: &Js, extra: &[&str]) -> Result<(), ToolError> {
+        let (mut links, mentions) = lint::named_ids(story);
+        links.extend_from_slice(extra);
+        let id = match story.get("id") {
+            Js::Str(id) if lint::is_spike(story) => Some(id.as_str()),
+            _ => None,
+        };
+        let Some(key) = self.index.unreadable_for(&links, &mentions, id) else {
+            return Ok(());
+        };
+        let (_, error) = self
+            .unreadable
+            .iter()
+            .find(|(k, _)| k == key)
+            .expect("recorded");
+        Err(ToolError {
+            code: error.code,
+            message: error.message.clone(),
+            details: error.details.clone(),
+        })
     }
 }
 
@@ -1412,10 +1457,15 @@ fn story_lint(server: &Server, args: &Map<String, Value>) -> Result<Value, ToolE
             .collect::<Result<_, _>>()?,
     };
     let org = server.org(&repo.root.key)?;
+    if let Some(org) = &org {
+        for story in &targets {
+            org.need(story, &[])?;
+        }
+    }
     let ctx = lint::Context {
         stories: Some(&all),
         root: Some(&repo.root.path),
-        org: org.as_ref(),
+        org: org.as_ref().map(|org| &org.index),
         declared: server.declared(&repo.root.key),
         refined_stale_days: lint::refined_stale_days(&repo.settings),
     };
@@ -1613,6 +1663,14 @@ fn update_in(server: &Server, repo: &Repo, args: &Map<String, Value>) -> Result<
     }
     let note = args.get("note").and_then(Value::as_str);
     let org = server.org(&repo.root.key)?;
+    if let Some(org) = &org {
+        let named: Vec<&str> = changes
+            .iter()
+            .filter(|(key, _)| matches!(key.as_str(), "depends_on" | "relates_to"))
+            .flat_map(|(_, raw)| lint::ids_in(raw))
+            .collect();
+        org.need(&current, &named)?;
+    }
     let change = set::apply(
         &current,
         &changes,
@@ -1620,7 +1678,7 @@ fn update_in(server: &Server, repo: &Repo, args: &Map<String, Value>) -> Result<
         false,
         &repo.dir,
         &repo.root.path,
-        org.as_ref(),
+        org.as_ref().map(|org| &org.index),
     )
     .map_err(|refusal| match refusal {
         set::Refusal::Immutable(key) => field_error(
