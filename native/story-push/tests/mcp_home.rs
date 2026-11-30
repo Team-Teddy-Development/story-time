@@ -18,6 +18,8 @@ use std::{
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 const READER: &str = "reader-token-0123456789abcdef";
+const FIXTURE_ONLY: &str = "fixture-token-0123456789abcdef";
+const OTHER_ONLY: &str = "other-token-0123456789abcdef";
 
 fn sha256(bytes: &[u8]) -> String {
     ring::digest::digest(&ring::digest::SHA256, bytes)
@@ -181,15 +183,27 @@ impl Fixture {
 
     /// A registry of the four upstream repositories, with `top` written above them.
     fn registry(&self, top: &str) -> PathBuf {
+        self.registry_with(top, "fixture", &[])
+    }
+
+    /// The registry of the four upstream repositories, `stray` in the org `stray_org`, then
+    /// `extra` repositories of the top-level org, each a key and its one prefix.
+    fn registry_with(&self, top: &str, stray_org: &str, extra: &[(&str, &str)]) -> PathBuf {
         let mut text = format!("{top}org = \"fixture\"\nfetch_ttl_seconds = 3\n");
-        for (key, prefixes) in [
-            ("home", "\"HM\""),
-            ("core", "\"VC\""),
-            ("web", "\"VE\""),
-            ("stray", "\"SY\""),
-        ] {
+        let base = [
+            ("home", "HM"),
+            ("core", "VC"),
+            ("web", "VE"),
+            ("stray", "SY"),
+        ];
+        for (key, prefix) in base.iter().chain(extra) {
+            let org = if *key == "stray" {
+                format!("org = \"{stray_org}\"\n")
+            } else {
+                String::new()
+            };
             text.push_str(&format!(
-                "\n[[repo]]\nkey = \"{key}\"\nclone = \"file://{}\"\nforge = \"github\"\nprefixes = [{prefixes}]\n",
+                "\n[[repo]]\nkey = \"{key}\"\n{org}clone = \"file://{}\"\nforge = \"github\"\nprefixes = [\"{prefix}\"]\n",
                 self.upstream(key).display()
             ));
         }
@@ -235,6 +249,7 @@ impl Fixture {
                 .timeout(Duration::from_secs(60))
                 .build()
                 .unwrap(),
+            token: READER,
         }
     }
 }
@@ -249,6 +264,7 @@ struct Server {
     child: Child,
     url: String,
     client: Client,
+    token: &'static str,
 }
 
 impl Server {
@@ -261,7 +277,7 @@ impl Server {
         let reply: Value = self
             .client
             .post(&self.url)
-            .bearer_auth(READER)
+            .bearer_auth(self.token)
             .header("Content-Type", "application/json")
             .body(message.to_string())
             .send()
@@ -275,6 +291,11 @@ impl Server {
     fn call(&self, name: &str, arguments: Value) -> Value {
         self.rpc("tools/call", json!({"name": name, "arguments": arguments}))["structuredContent"]
             .clone()
+    }
+
+    fn with_token(mut self, token: &'static str) -> Self {
+        self.token = token;
+        self
     }
 
     fn tool_names(&self) -> Vec<String> {
@@ -378,7 +399,7 @@ fn home_drift_reports_registry_settings_bundle_and_pin_drift() {
     assert_eq!(findings, expected, "{drift}");
     assert_eq!(
         drift["findings"][3]["message"],
-        "its bundle is 1 home commits behind home"
+        "its bundle is 1 home commit behind home"
     );
     assert_eq!(drift["repositories"][1]["key"], "core");
     assert_eq!(drift["repositories"][1]["behind"], 1);
@@ -424,4 +445,223 @@ fn a_registry_whose_home_is_not_registered_is_refused_at_start() {
         .unwrap();
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).contains("home must be the key of a [[repo]]"));
+}
+
+/// Appends one card per `(key, prefix)` to the home repos.toml and commits it.
+fn add_cards(fixture: &Fixture, cards: &[(&str, &str)]) -> String {
+    let mut manifest = MANIFEST.to_owned();
+    for (key, prefix) in cards {
+        manifest.push_str(&format!(
+            "\n[[repo]]\nkey = \"{key}\"\npurpose = \"x\"\nowns = [\"none\"]\ndoes_not_own = [\"none\"]\nstory_prefixes = [\"{prefix}\"]\nstatus = \"active\"\n"
+        ));
+    }
+    fixture.write("home", "repos.toml", &manifest);
+    fixture.commit("home", "cards")
+}
+
+/// A new upstream repository with `files`, committed.
+fn add_repo(fixture: &Fixture, key: &str, files: &[(&str, String)]) {
+    fs::create_dir_all(fixture.upstream(key)).unwrap();
+    fixture.git(key, &["init", "-q", "-b", "main"]);
+    for (path, text) in files {
+        fixture.write(key, path, text);
+    }
+    fixture.commit(key, "first");
+}
+
+fn findings_of<'a>(drift: &'a Value, repository: &str) -> Vec<(&'a str, &'a str)> {
+    drift["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["repository"] == repository)
+        .map(|f| (f["check"].as_str().unwrap(), f["message"].as_str().unwrap()))
+        .collect()
+}
+
+#[test]
+fn home_drift_reports_each_bundle_settings_and_read_failure_by_value() {
+    let fixture = Fixture::new();
+    let extra = [
+        ("nobundle", "NB"),
+        ("nosettings", "NS"),
+        ("badjson", "BJ"),
+        ("nopin", "NP"),
+        ("badpath", "BP"),
+        ("notcommit", "NC"),
+        ("emptyfiles", "EF"),
+        ("unreachable", "UR"),
+    ];
+    let head = add_cards(&fixture, &extra);
+    let card = "card\n".to_owned();
+    let files = json!({"card.md": sha256(card.as_bytes())});
+    let lock = |value: Value| (".claude/home/manifest.json", value.to_string());
+    let with = |prefix: &str, manifest: (&'static str, String)| {
+        vec![
+            (".story-time/settings.json", settings(prefix)),
+            (".claude/home/card.md", card.clone()),
+            manifest,
+        ]
+    };
+    add_repo(
+        &fixture,
+        "nobundle",
+        &[(".story-time/settings.json", settings("NB"))],
+    );
+    add_repo(
+        &fixture,
+        "nosettings",
+        &with("NS", lock(json!({"home_commit": head, "files": files})))[1..],
+    );
+    add_repo(
+        &fixture,
+        "badjson",
+        &with("BJ", (".claude/home/manifest.json", "{not json".into())),
+    );
+    add_repo(
+        &fixture,
+        "nopin",
+        &with("NP", lock(json!({"files": files}))),
+    );
+    add_repo(
+        &fixture,
+        "badpath",
+        &with(
+            "BP",
+            lock(json!({"home_commit": head, "files": {"../card.md": "00"}})),
+        ),
+    );
+    add_repo(
+        &fixture,
+        "notcommit",
+        &with(
+            "NC",
+            lock(json!({"home_commit": "0".repeat(40), "files": files})),
+        ),
+    );
+    add_repo(
+        &fixture,
+        "emptyfiles",
+        &with("EF", lock(json!({"home_commit": head, "files": {}}))),
+    );
+    let server = fixture.serve(&fixture.registry_with(
+        "home = \"home\"\nhome_bundle = \".claude/home\"\n",
+        "fixture",
+        &extra,
+    ));
+    let drift = server.call("home_drift", json!({}));
+    let lock_path = ".claude/home/manifest.json";
+    assert_eq!(
+        findings_of(&drift, "nobundle"),
+        [(
+            "bundle_missing",
+            "has no .claude/home/manifest.json on its default branch"
+        )]
+    );
+    assert_eq!(
+        findings_of(&drift, "nosettings"),
+        [(
+            "settings_missing",
+            "has no story-time settings on its default branch"
+        )]
+    );
+    assert_eq!(
+        findings_of(&drift, "badjson"),
+        [("bundle_invalid", ".claude/home/manifest.json is not JSON")]
+    );
+    let needs = format!("{lock_path} needs a non-empty files and a home_commit");
+    assert_eq!(
+        findings_of(&drift, "nopin"),
+        [("bundle_invalid", needs.as_str())]
+    );
+    assert_eq!(
+        findings_of(&drift, "badpath"),
+        [(
+            "bundle_invalid",
+            ".claude/home/manifest.json lists the path \"../card.md\""
+        )]
+    );
+    assert_eq!(
+        findings_of(&drift, "notcommit"),
+        [("bundle_invalid", "its home_commit is not a commit of home")]
+    );
+    assert_eq!(
+        findings_of(&drift, "emptyfiles"),
+        [("bundle_invalid", needs.as_str())]
+    );
+    assert_eq!(
+        findings_of(&drift, "unreachable"),
+        [(
+            "repository_unreadable",
+            "the server could not read it (repository_unavailable)"
+        )]
+    );
+    assert_eq!(
+        drift["skipped"],
+        json!([{"repository": "unreachable", "reason": "The server has no current copy of that repository. Try again later."}])
+    );
+    let notcommit = drift["repositories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["key"] == "notcommit")
+        .unwrap();
+    assert_eq!(notcommit["home_commit"], "0".repeat(40));
+    assert_eq!(notcommit["behind"], Value::Null);
+}
+
+#[test]
+fn a_client_without_the_home_org_is_refused_every_home_tool() {
+    let fixture = Fixture::new();
+    add_cards(&fixture, &[("stray", "SY")]);
+    let clients = fixture.base.join("clients.toml");
+    let mut text = fs::read_to_string(&clients).unwrap();
+    for (id, token, org) in [
+        ("fixture", FIXTURE_ONLY, "fixture"),
+        ("other", OTHER_ONLY, "other"),
+    ] {
+        text.push_str(&format!(
+            "\n[[client]]\nid = \"{id}\"\ntoken_sha256 = \"{}\"\nscopes = [\"read\"]\norgs = [\"{org}\"]\n",
+            sha256(token.as_bytes())
+        ));
+    }
+    fs::write(&clients, text).unwrap();
+    let registry = fixture.registry_with(
+        "home = \"home\"\nhome_bundle = \".claude/home\"\n",
+        "other",
+        &[],
+    );
+    let other = fixture.serve(&registry).with_token(OTHER_ONLY);
+    for (tool, arguments) in [
+        ("home_repos", json!({})),
+        ("home_drift", json!({})),
+        ("home_card", json!({"repository": "stray"})),
+        ("home_card", json!({"repository": "gone"})),
+    ] {
+        assert_eq!(
+            other.call(tool, arguments)["error"]["code"],
+            "repository_not_allowed",
+            "{tool}"
+        );
+    }
+    let everyone = fixture.serve(&registry);
+    let unfiltered = everyone.call("home_drift", json!({}));
+    assert_eq!(
+        findings_of(&unfiltered, "stray"),
+        [(
+            "not_registered",
+            "has a card but is not in the server registry"
+        )]
+    );
+    let fixture_only = everyone.with_token(FIXTURE_ONLY);
+    let drift = fixture_only.call("home_drift", json!({}));
+    assert!(findings_of(&drift, "stray").is_empty(), "{drift}");
+    let listed = fixture_only.call("home_repos", json!({}));
+    let keys: Vec<&str> = listed["repositories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|card| card["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["home", "core", "web", "gone", "old"]);
 }

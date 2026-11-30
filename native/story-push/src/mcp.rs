@@ -439,6 +439,16 @@ impl Server {
         tool: &Tool,
         args: &Map<String, Value>,
     ) -> Result<(), ToolError> {
+        let home_org = home::handles(tool.name)
+            .then(|| self.workspace.as_ref()?.home())
+            .flatten()
+            .and_then(|home| self.org_of(&home.key));
+        if home_org.is_some_and(|org| !caller.uses(&org)) {
+            return Err(fail(
+                "repository_not_allowed",
+                "That repository is not allowlisted.",
+            ));
+        }
         if let Some(org) = self.key(args).ok().and_then(|key| self.org_of(&key)) {
             if !caller.uses(&org) {
                 return Err(fail(
@@ -508,17 +518,21 @@ impl Server {
         }))
     }
 
-    /// `content` without the entries of a `repositories` list that are of an org the caller
-    /// cannot use. `story_repos`, and `story_config` with no repository, list each repository.
+    /// `content` without the entries of a `repositories`, `findings`, or `skipped` list that
+    /// name a repository of an org the caller cannot use. `story_repos`, `story_config` with no
+    /// repository, and the home tools list repositories.
     fn visible(&self, caller: &Caller, mut content: Value) -> Value {
-        if let Some(listed) = content
-            .get_mut("repositories")
-            .and_then(Value::as_array_mut)
-        {
-            listed.retain(|entry| {
-                let org = entry["key"].as_str().and_then(|key| self.org_of(key));
-                org.is_none_or(|org| caller.uses(&org))
-            });
+        for (list, field) in [
+            ("repositories", "key"),
+            ("findings", "repository"),
+            ("skipped", "repository"),
+        ] {
+            if let Some(listed) = content.get_mut(list).and_then(Value::as_array_mut) {
+                listed.retain(|entry| {
+                    let org = entry[field].as_str().and_then(|key| self.org_of(key));
+                    org.is_none_or(|org| caller.uses(&org))
+                });
+            }
         }
         content
     }

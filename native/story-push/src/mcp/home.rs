@@ -19,7 +19,8 @@ const SUMMARY: [&str; 5] = [
     "story_prefixes",
     "status",
 ];
-const CHECKS: [&str; 10] = [
+const CHECKS: [&str; 11] = [
+    "repository_unreadable",
     "not_registered",
     "not_in_manifest",
     "prefix_mismatch",
@@ -194,6 +195,11 @@ pub(super) fn home_drift(server: &Server, _: &Map<String, Value>) -> Result<Valu
             Ok(checkout) => checkout,
             Err(refusal) => {
                 let error = refused(refusal, key, None);
+                find(
+                    key,
+                    "repository_unreadable",
+                    format!("the server could not read it ({})", error.code),
+                );
                 skipped.push(json!({"repository": key, "reason": error.message}));
                 continue;
             }
@@ -240,11 +246,11 @@ pub(super) fn home_drift(server: &Server, _: &Map<String, Value>) -> Result<Valu
                 Some(Ok(lock_json)) => {
                     let files = lock_json["files"].as_object();
                     let commit = lock_json["home_commit"].as_str();
-                    if files.is_none() || commit.is_none() {
+                    if files.is_none_or(Map::is_empty) || commit.is_none() {
                         find(
                             key,
                             "bundle_invalid",
-                            format!("{lock} needs files and home_commit"),
+                            format!("{lock} needs a non-empty files and a home_commit"),
                         );
                     }
                     for (name, recorded) in files.into_iter().flatten() {
@@ -272,7 +278,9 @@ pub(super) fn home_drift(server: &Server, _: &Map<String, Value>) -> Result<Valu
                         }
                     }
                     if let Some(commit) = commit {
-                        pin = json!(commit);
+                        let full =
+                            commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit());
+                        pin = if full { json!(commit) } else { Value::Null };
                         match workspace.commits_between(&manifest.key, commit, &manifest.sha) {
                             Some(0) => behind = json!(0),
                             Some(count) => {
@@ -281,7 +289,8 @@ pub(super) fn home_drift(server: &Server, _: &Map<String, Value>) -> Result<Valu
                                     key,
                                     "pin_behind",
                                     format!(
-                                        "its bundle is {count} home commits behind {}",
+                                        "its bundle is {count} home commit{} behind {}",
+                                        if count == 1 { "" } else { "s" },
                                         manifest.key
                                     ),
                                 );
@@ -289,7 +298,7 @@ pub(super) fn home_drift(server: &Server, _: &Map<String, Value>) -> Result<Valu
                             None => find(
                                 key,
                                 "bundle_invalid",
-                                format!("home_commit {commit} is not a commit of {}", manifest.key),
+                                format!("its home_commit is not a commit of {}", manifest.key),
                             ),
                         }
                     }
@@ -363,6 +372,11 @@ fn drift_schema() -> Value {
     ))
 }
 
+/// Whether `name` is a home tool. Every home tool reads the home org, so a caller needs it.
+pub(super) fn handles(name: &str) -> bool {
+    TOOLS.iter().any(|tool| tool.name == name)
+}
+
 pub(super) const TOOLS: [Tool; 3] = [
     Tool {
         name: "home_repos",
@@ -385,7 +399,7 @@ pub(super) const TOOLS: [Tool; 3] = [
     Tool {
         name: "home_drift",
         hints: READ,
-        description: "What differs from the home repos.toml: cards missing from the server registry and registered repositories with no card, prefixes that disagree, story-time settings whose prefix is not on the card, and, when the registry names a home bundle, vendored files whose sha256 no longer matches the bundle's manifest.json and how many home commits each bundle's home_commit lags. Each repository is read at the head of its default branch.",
+        description: "What differs from the home repos.toml: cards missing from the server registry and registered repositories with no card, prefixes that disagree, story-time settings whose prefix is not on the card, and, when the registry names a home bundle, vendored files whose sha256 no longer matches the bundle's manifest.json and how many home commits each bundle's home_commit lags. Each repository is read at the head of its default branch, and one the server cannot read is a repository_unreadable finding.",
         fields: &[],
         required: &[],
         output: drift_schema,
