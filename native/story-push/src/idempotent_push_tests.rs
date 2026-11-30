@@ -11,18 +11,21 @@ struct Recorder {
 }
 impl Tracker for Recorder {
     fn find(&mut self, s: &Value) -> Result<Option<Remote>, String> {
-        self.calls.push(format!("find {}", s["id"].as_str().unwrap()));
+        self.calls
+            .push(format!("find {}", s["id"].as_str().unwrap()));
         Ok(None)
     }
     fn create(&mut self, s: &Value) -> Result<Remote, String> {
-        self.calls.push(format!("create {}", s["id"].as_str().unwrap()));
+        self.calls
+            .push(format!("create {}", s["id"].as_str().unwrap()));
         Ok(Remote {
             remote_id: "41".into(),
             url: "https://github.com/acme/shop/issues/41".into(),
         })
     }
     fn update(&mut self, s: &Value) -> Result<Remote, String> {
-        self.calls.push(format!("update {}", s["id"].as_str().unwrap()));
+        self.calls
+            .push(format!("update {}", s["id"].as_str().unwrap()));
         Ok(Remote {
             remote_id: s["remote"].to_string(),
             url: format!("https://github.com/acme/shop/issues/{}", s["remote"]),
@@ -37,10 +40,8 @@ impl Tracker for Recorder {
 struct Backlog(PathBuf);
 impl Backlog {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "story-idempotent-{}-{name}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("story-idempotent-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         Self(dir)
@@ -96,10 +97,17 @@ fn idempotent_repush_of_an_unchanged_linked_card_makes_no_call_and_no_edit() {
     let b = Backlog::new("unchanged");
     b.write("ST-001", Some(7), "As a buyer, I want to pay.");
     let (calls, _) = b.push(&["--all"]);
-    assert_eq!(calls, vec!["update ST-001"], "the first push syncs a card with no hash");
+    assert_eq!(
+        calls,
+        vec!["update ST-001"],
+        "the first push syncs a card with no hash"
+    );
     let after_first = b.read("ST-001");
     let (calls, result) = b.push(&["--all"]);
-    assert!(calls.is_empty(), "unchanged card called the tracker: {calls:?}");
+    assert!(
+        calls.is_empty(),
+        "unchanged card called the tracker: {calls:?}"
+    );
     assert_eq!(b.read("ST-001"), after_first, "unchanged card was edited");
     assert_eq!(result["unchanged"], json!(["ST-001"]), "{result}");
     assert_eq!(result["pushed"], json!([]), "{result}");
@@ -118,8 +126,14 @@ fn idempotent_update_records_only_the_hash_with_no_changelog_line_or_date_bump()
     assert_eq!(calls, vec!["update ST-001"]);
     let after = b.read("ST-001");
     assert!(!after.contains("updated tracker item"), "{after}");
-    assert!(after.contains("updated: 2026-11-01"), "date bumped: {after}");
-    let added: Vec<&str> = after.lines().filter(|l| !before.lines().any(|b| b == *l)).collect();
+    assert!(
+        after.contains("updated: 2026-11-01"),
+        "date bumped: {after}"
+    );
+    let added: Vec<&str> = after
+        .lines()
+        .filter(|l| !before.lines().any(|b| b == *l))
+        .collect();
     assert_eq!(added.len(), 1, "only the hash line is new: {added:?}");
     assert!(added[0].starts_with("tracker_hash: "), "{added:?}");
 }
@@ -188,7 +202,11 @@ fn idempotent_fingerprint_ignores_push_bookkeeping_only() {
     bookkeeping["tracker_hash"] = json!("x");
     bookkeeping["sections"]["Changelog"] = json!("- a\n- b updated tracker item 7");
     assert_eq!(f.of(&bookkeeping).unwrap(), h);
-    for (key, value) in [("status", json!("done")), ("title", json!("U")), ("remote", json!(8))] {
+    for (key, value) in [
+        ("status", json!("done")),
+        ("title", json!("U")),
+        ("remote", json!(8)),
+    ] {
         let mut changed = base.clone();
         changed[key] = value;
         assert_ne!(f.of(&changed).unwrap(), h, "{key} must change the hash");

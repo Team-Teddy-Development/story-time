@@ -250,6 +250,18 @@ fn mirror(repo: &Repo, tracker: &mut dyn MergeTracker, id: &str, report: &mut Re
     }
 }
 
+/// Whether `id` differs between `start` and HEAD only in what push writes for its own records
+/// (`tracker_hash`, `remote_url`, `updated`, the changelog), so its issue needs no update.
+fn only_bookkeeping_changed(repo: &Repo, start: &str, id: &str) -> bool {
+    let at = |rev: &str| repo.card_at(rev, id).as_deref().and_then(parse_card);
+    match (at(start), at("HEAD")) {
+        (Some(before), Some(now)) => {
+            crate::fingerprint::content(&before) == crate::fingerprint::content(&now)
+        }
+        _ => false,
+    }
+}
+
 struct Settings<'a> {
     workflow: &'a str,
     branch: Option<&'a str>,
@@ -399,6 +411,11 @@ fn sync(repo: &Repo, tracker: &mut dyn MergeTracker, settings: &Settings, report
     let mut selected: BTreeSet<String> = changed.clone();
     selected.extend(named_ids.iter().cloned());
     for id in &selected {
+        // ST-219: a card whose range changed only push bookkeeping is already on its issue.
+        if !named_ids.contains(id) && only_bookkeeping_changed(repo, &start, id) {
+            report.skipped.push((id.clone(), "unchanged".into()));
+            continue;
+        }
         mirror(repo, tracker, id, report);
     }
     // Merge comments: one per PR on each issue it names.

@@ -182,6 +182,8 @@ struct Planned {
 }
 fn plans(ctx: &Context, flags: &config::Flags) -> Result<Vec<Planned>, Failure> {
     let all = flags.has("all");
+    let force = flags.has("force");
+    let fingerprint = fingerprint::Fingerprint::new(&ctx.config);
     let ids = if all {
         let mut ids = Vec::new();
         match fs::read_dir(&ctx.dir) {
@@ -250,7 +252,10 @@ fn plans(ctx: &Context, flags: &config::Flags) -> Result<Vec<Planned>, Failure> 
             .as_str()
             .is_some_and(|s| ["done", "split", "archived"].contains(&s));
         let pending = story.get(PENDING_CREATE).is_some_and(|v| !v.is_null());
-        let action = if remote.is_some() {
+        let action = if remote.is_some() && !force && fingerprint.in_sync(&story) {
+            // ST-219: the tracker already holds this content.
+            "unchanged"
+        } else if remote.is_some() {
             "update"
         } else if closed && pending {
             "reconcile"
@@ -344,6 +349,45 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
 
 const PENDING_CREATE: &str = "pending_create";
 
+impl Planned {
+    /// Whether this plan entry makes a tracker call.
+    fn sends(&self) -> bool {
+        !matches!(self.action, "skip" | "unchanged")
+    }
+}
+
+/// `result` with the IDs of cards already in sync, listed only when there are some, so a push
+/// with none keeps the shape the Node CLI prints.
+fn with_unchanged(mut result: Value, plan: &[Planned]) -> Value {
+    let ids: Vec<&str> = plan
+        .iter()
+        .filter(|p| p.action == "unchanged")
+        .map(|p| p.id.as_str())
+        .collect();
+    if !ids.is_empty() {
+        result["unchanged"] = json!(ids);
+    }
+    result
+}
+
+/// The card push writes back after `action`. A create or link records the new item in the
+/// changelog; an update changes only push bookkeeping, so an unchanged card is never rewritten
+/// with a new changelog line (ST-219).
+fn write_back(story: &Value, action: &str, r: &Remote, date: &str) -> Result<Value, String> {
+    if action != "update" {
+        return story::link(story, &r.remote_id, &r.url, date, action);
+    }
+    let mut out = story.clone();
+    if let Some(meta) = out.as_object_mut() {
+        meta.remove(PENDING_CREATE);
+    }
+    out["remote"] = story::remote_value(&r.remote_id)?;
+    if !r.url.is_empty() {
+        out["remote_url"] = json!(r.url);
+    }
+    Ok(out)
+}
+
 type Pushed = (&'static str, Remote, Vec<u8>);
 
 fn step(p: &Planned, gateway: &mut dyn Tracker, date: &str) -> Result<Option<Pushed>, String> {
@@ -394,7 +438,7 @@ fn execute(
     plan: &[Planned],
     gateway: &mut dyn Tracker,
     date: &str,
-    _fingerprint: &fingerprint::Fingerprint,
+    fingerprint: &fingerprint::Fingerprint,
 ) -> Result<Value, String> {
     let mut remote_results: Vec<(&Planned, &'static str, Remote, Vec<u8>)> = Vec::new();
     let mut skipped: Vec<String> = plan
@@ -404,14 +448,14 @@ fn execute(
         .collect();
     if let Some(loss) = plan
         .iter()
-        .filter(|p| p.action != "skip")
+        .filter(|p| p.sends())
         .find_map(|p| p.loss.clone())
     {
         return Err(loss);
     }
     let mut linked = 0;
     let operation = (|| -> Result<(), String> {
-        for p in plan.iter().filter(|p| p.action != "skip") {
+        for p in plan.iter().filter(|p| p.sends()) {
             match step(p, gateway, date).map_err(|e| format!("{}: {e}", p.id))? {
                 Some((action, r, expected)) => remote_results.push((p, action, r, expected)),
                 None => skipped.push(p.id.clone()),
@@ -419,9 +463,11 @@ fn execute(
         }
         for (p, action, r, expected) in &remote_results {
             unchanged(p, expected)?;
-            let value = story::link(&p.story, &r.remote_id, &r.url, date, action)?;
+            let value = fingerprint.stamp(&write_back(&p.story, action, r, date)?)?;
             let bytes = story::serialize(&value)?;
-            atomic_write(&p.path, bytes.as_bytes())?;
+            if bytes.as_bytes() != expected.as_slice() {
+                atomic_write(&p.path, bytes.as_bytes())?;
+            }
             linked += 1;
         }
         Ok(())
@@ -462,9 +508,10 @@ fn execute(
         }
         return Err(message);
     }
-    Ok(
+    Ok(with_unchanged(
         json!({"ok":true,"pushed":remote_results.iter().map(|(p,action,r,_)|json!({"id":p.id,"action":action,"remoteId":r.remote_id,"url":r.url})).collect::<Vec<_>>(),"skipped":skipped}),
-    )
+        plan,
+    ))
 }
 
 pub fn issues(args: &[String]) -> Result<String, Failure> {
@@ -524,7 +571,7 @@ pub fn issues(args: &[String]) -> Result<String, Failure> {
     ))
 }
 
-const PUSH_FLAGS: [&str; 5] = ["all", "dry-run", "json", "config", "dir"];
+const PUSH_FLAGS: [&str; 6] = ["all", "dry-run", "force", "json", "config", "dir"];
 
 pub fn push(args: &[String]) -> Result<String, Failure> {
     let flags = config::Flags::parse(args)?;
@@ -557,8 +604,13 @@ pub fn push(args: &[String]) -> Result<String, Failure> {
     let plan = plans(&ctx, &flags)?;
     let result = if dry {
         json!({"ok":true,"plan":summary(&plan)})
-    } else if plan.iter().all(|p| p.action == "skip") {
-        json!({"ok":true,"pushed":[],"skipped":plan.iter().map(|p|p.id.clone()).collect::<Vec<_>>()})
+    } else if !plan.iter().any(Planned::sends) {
+        let skipped = plan
+            .iter()
+            .filter(|p| p.action == "skip")
+            .map(|p| p.id.clone())
+            .collect::<Vec<_>>();
+        with_unchanged(json!({"ok":true,"pushed":[],"skipped":skipped}), &plan)
     } else {
         let mut gateway = Gateway::new(&ctx.config, &ctx.root)?;
         execute(
@@ -606,6 +658,16 @@ pub fn push(args: &[String]) -> Result<String, Failure> {
                 .collect(),
         )
     };
+    if let Some(unchanged) = result.get("unchanged").and_then(Value::as_array) {
+        output.push_str(&format!(
+            "Unchanged (already in sync; --force to resend): {}\n",
+            unchanged
+                .iter()
+                .map(|v| v.as_str().unwrap())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
     let skipped = result["skipped"].as_array().unwrap();
     if !skipped.is_empty() {
         output.push_str(&format!(
@@ -657,6 +719,6 @@ pub(crate) fn table(headers: &[&str], rows: Vec<Vec<String>>) -> String {
 }
 
 #[cfg(test)]
-mod saga_tests;
-#[cfg(test)]
 mod idempotent_push_tests;
+#[cfg(test)]
+mod saga_tests;

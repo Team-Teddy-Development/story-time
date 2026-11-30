@@ -194,6 +194,20 @@ fn gitea_cli_create_links_then_update_reuses_issue_without_node() {
     let linked = fs::read_to_string(f.0.join("backlog/ST-001.md")).unwrap();
     assert!(linked.contains("remote: 11\n"));
     assert!(linked.contains("pushed to tracker as 11"));
+    // ST-219: an unchanged card makes no request; the fake server would answer only 8.
+    let quiet = run();
+    assert!(quiet.status.success());
+    let quiet: Value = serde_json::from_slice(&quiet.stdout).unwrap();
+    assert_eq!(quiet["unchanged"], json!(["ST-001"]), "{quiet}");
+    assert_eq!(
+        fs::read_to_string(f.0.join("backlog/ST-001.md")).unwrap(),
+        linked
+    );
+    fs::write(
+        f.0.join("backlog/ST-001.md"),
+        linked.replace("I need native push.", "I need native push now."),
+    )
+    .unwrap();
     let second = run();
     assert!(
         second.status.success(),
