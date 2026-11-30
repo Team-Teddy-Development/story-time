@@ -40,6 +40,7 @@ pub mod sprint_cmd;
 pub mod stats;
 mod stories_line;
 pub mod story;
+mod story_images;
 mod sync_merge;
 pub mod table;
 mod toml_subset;

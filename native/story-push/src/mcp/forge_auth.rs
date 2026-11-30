@@ -41,7 +41,7 @@ pub(super) fn base64(bytes: &[u8]) -> String {
 }
 
 /// The bytes of standard base64 text. White space and padding are skipped.
-fn decode(text: &str) -> Option<Vec<u8>> {
+pub(super) fn decode(text: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(text.len() / 4 * 3);
     let (mut buffer, mut bits) = (0u32, 0u8);
     for byte in text.bytes() {

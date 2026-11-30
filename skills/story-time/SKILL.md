@@ -125,7 +125,7 @@ part of either Rust push execution path.
 | `story assignment <operation>` | Claim, resume, inspect, reconcile, heartbeat, or release local execution ownership. Native Rust; see [assignments.md](references/assignments.md) |
 | `story plan --snapshot` | Capture a complete version-1 request with current source identity and hashes. Native Rust; read-only |
 | `story plan --from request.json [--output docs/planning/name.json]` | Generate a local JSON proposal; explicit output also writes Markdown, with reviewed hashes required for both replacements. Native Rust |
-| `story new --title T [--statement S] [--ac A]... [--type story\|spike\|bug\|chore]` | Create a draft with the next id. In a git repo the id is above every id on all local and remote-tracking branches; `git fetch` first so other branches' ids are seen. Native Rust |
+| `story new --title T [--statement S] [--ac A]... [--type story\|spike\|bug\|chore] [--image PATH]...` | Create a draft with the next id. Each `--image` (PNG, JPEG, GIF or WebP, at most 5 MiB, 10 per story) is copied to `<backlogDir>/assets/<ID>/` and linked under `## Images`. In a git repo the id is above every id on all local and remote-tracking branches; `git fetch` first so other branches' ids are seen. Native Rust |
 | `story list [--status S] [--sprint ID]` | List stories, optionally those in one sprint. Native Rust; read-only |
 | `story show <id>` | Print one story. Native Rust; read-only |
 | `story metrics --from YYYY-MM-DD --to YYYY-MM-DD [--json]` | Throughput, WIP, cycle time and velocity for a window from changelog events, with gaps `unknown`. Native Rust; read-only |

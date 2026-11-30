@@ -12,7 +12,7 @@ use super::{
     workspace::{Pushed, Workspace, Writing},
     Root, Server, ToolError,
 };
-use crate::{lenient_story::Js, next_id, valid_id};
+use crate::{lenient_story::Js, next_id, story_images, valid_id};
 use serde_json::{json, Map, Value};
 use std::{collections::BTreeMap, fs, io, path::Path};
 
@@ -30,7 +30,9 @@ pub(super) fn handles(tool: &str) -> bool {
     )
 }
 
-/// The bytes of each story file in `dir`, by file name.
+/// The bytes of each story file in `dir`, by file name, and of each asset under
+/// `dir/assets/<ID>/` by its path relative to `dir` (ST-218), so a commit carries the images
+/// that a write added beside its story.
 fn story_files(dir: &Path) -> Result<BTreeMap<String, Vec<u8>>, ToolError> {
     let mut files = BTreeMap::new();
     let entries = match fs::read_dir(dir) {
@@ -45,6 +47,37 @@ fn story_files(dir: &Path) -> Result<BTreeMap<String, Vec<u8>>, ToolError> {
         };
         let bytes = fs::read(dir.join(name)).map_err(|_| io_error("read story file"))?;
         files.insert(name.to_owned(), bytes);
+    }
+    let assets = dir.join(story_images::ASSETS);
+    let folders = match fs::read_dir(&assets) {
+        Ok(folders) => folders,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(files),
+        Err(_) => return Err(io_error("list assets")),
+    };
+    for folder in folders {
+        let folder = folder.map_err(|_| io_error("list assets"))?;
+        let Some(id) = folder
+            .file_name()
+            .to_str()
+            .filter(|id| valid_id(id))
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        if !folder.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        for file in fs::read_dir(folder.path()).map_err(|_| io_error("list assets"))? {
+            let file = file.map_err(|_| io_error("list assets"))?;
+            let Some(name) = file.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if !file.file_type().is_ok_and(|t| t.is_file()) {
+                continue;
+            }
+            let bytes = fs::read(file.path()).map_err(|_| io_error("read asset"))?;
+            files.insert(format!("{}/{id}/{name}", story_images::ASSETS), bytes);
+        }
     }
     Ok(files)
 }

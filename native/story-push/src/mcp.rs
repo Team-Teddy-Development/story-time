@@ -18,7 +18,7 @@ use crate::{
     lint::{self, Severity},
     list, new_story, note,
     org_index::{OrgIndex, OrgRepo},
-    set, valid_id, Failure,
+    set, story_images, valid_id, Failure,
 };
 use regex_lite::Regex;
 use serde_json::{json, Map, Value};
@@ -1850,6 +1850,10 @@ fn create_in(repo: &Repo, args: &Map<String, Value>, floor: f64) -> Result<Value
         }
     }
     let flags = config::Flags::parse(&argv).map_err(|e| invalid("", e.message))?;
+    let images = images(args)?;
+    if !images.is_empty() {
+        fields.push("images".to_owned());
+    }
     if args.get("allow_duplicate_title") != Some(&Value::Bool(true)) {
         let normalized = |title: &str| lenient_story::trim(title).to_lowercase();
         let wanted = normalized(title);
@@ -1869,7 +1873,7 @@ fn create_in(repo: &Repo, args: &Map<String, Value>, floor: f64) -> Result<Value
     }
     let prefix = repo.settings["prefix"].as_str().unwrap_or("ST");
     let date = chrono::Utc::now().format("%Y-%m-%d").to_string();
-    let made = new_story::create(&flags, &repo.dir, prefix, &date, 2, floor);
+    let made = new_story::create(&flags, &images, &repo.dir, prefix, &date, 2, floor);
     let story = made.map_err(|e| match e {
         list::CreateError::Taken(_) => fail(
             "id_taken",
@@ -1891,18 +1895,59 @@ fn create_in(repo: &Repo, args: &Map<String, Value>, floor: f64) -> Result<Value
     Ok(result)
 }
 
+/// The images of a `story_create` call, decoded and validated before any write (ST-218). Each
+/// refusal names the image by its pointer.
+fn images(args: &Map<String, Value>) -> Result<Vec<story_images::Image>, ToolError> {
+    let Some(Value::Array(entries)) = args.get("images") else {
+        return Ok(Vec::new());
+    };
+    story_images::check_count(entries.len()).map_err(|m| invalid("/images", m))?;
+    let mut images = Vec::with_capacity(entries.len());
+    for (i, entry) in entries.iter().enumerate() {
+        let pointer = format!("/images/{i}");
+        let field = |key: &str| entry.get(key).and_then(Value::as_str);
+        let name = field("name").unwrap_or_default();
+        let data = field("data").unwrap_or_default().trim();
+        // A data: URL carries its own media type, which must agree with the bytes too.
+        let (declared, encoded) = match data.strip_prefix("data:") {
+            Some(rest) => match rest.split_once(";base64,") {
+                Some((mime, encoded)) => (Some(mime), encoded),
+                None => return Err(invalid(&pointer, format!("{pointer}/data is not base64."))),
+            },
+            None => (None, data),
+        };
+        let bytes = forge_auth::decode(encoded)
+            .filter(|bytes| !bytes.is_empty())
+            .ok_or_else(|| invalid(&pointer, format!("{pointer}/data is not base64.")))?;
+        let image = story_images::Image::from_bytes(name, bytes, field("alt"), field("mime_type"))
+            .and_then(|image| {
+                image.expect_mime(name, declared.unwrap_or_default())?;
+                Ok(image)
+            })
+            .map_err(|m| invalid(&pointer, m))?;
+        images.push(image);
+    }
+    Ok(images)
+}
+
 enum Kind {
     Flag(bool),
     Text(usize),
     Choice(&'static [&'static str]),
     List(&'static Kind, usize),
-    Integer { min: i64, max: i64, default: i64 },
+    Integer {
+        min: i64,
+        max: i64,
+        default: i64,
+    },
     NonEmpty(usize),
     Sha256,
     Changes,
     EvidenceEntries,
     UnblockEntries,
     Proposals,
+    /// One image of `story_create` (ST-218): its bytes are checked by `create_in`.
+    ImageEntry,
 }
 impl Kind {
     fn schema(&self) -> Value {
@@ -1949,6 +1994,15 @@ impl Kind {
                     })
                 )
             }),
+            Kind::ImageEntry => object(
+                &["name", "data"],
+                json!({
+                    "name": {"type": "string", "minLength": 1, "maxLength": 255, "description": "File name; the extension is replaced by the detected format."},
+                    "data": {"type": "string", "minLength": 1, "description": "Base64 of a PNG, JPEG, GIF or WebP file of at most 5 MiB, or a data: URL."},
+                    "mime_type": {"type": "string", "maxLength": 100},
+                    "alt": {"type": "string", "maxLength": 200}
+                }),
+            ),
             Kind::UnblockEntries => json!({
                 "type": "array",
                 "minItems": 1,
@@ -2045,6 +2099,25 @@ impl Kind {
                                     && ids.iter().all(|id| text(Some(id), 1, 64))
                             })
                     })
+            }
+            (Kind::ImageEntry, Value::Object(fields)) => {
+                let text = |key: &str, min: usize, max: usize| {
+                    fields.get(key).is_none_or(|v| {
+                        v.as_str().is_some_and(|s| {
+                            (min..=max).contains(&s.chars().count())
+                                && (min == 0 || !lenient_story::trim(s).is_empty())
+                        })
+                    })
+                };
+                fields
+                    .keys()
+                    .all(|k| ["name", "data", "mime_type", "alt"].contains(&k.as_str()))
+                    && fields.contains_key("name")
+                    && fields.contains_key("data")
+                    && text("name", 1, 255)
+                    && text("data", 1, usize::MAX)
+                    && text("mime_type", 0, 100)
+                    && text("alt", 0, 200)
             }
             (Kind::UnblockEntries, Value::Array(entries)) => {
                 (1..=20).contains(&entries.len())
@@ -2358,7 +2431,7 @@ const TOOLS: [Tool; 15] = [
             idempotent: false,
             open_world: false,
         },
-        description: "File a draft story as `story new` does and return its new id. Refuses a title an existing story has (trimmed, case-folded) unless allow_duplicate_title is true. Writes the local file only; publish.next names the push step.",
+        description: "File a draft story as `story new` does and return its new id. Refuses a title an existing story has (trimmed, case-folded) unless allow_duplicate_title is true. Each of images (base64 or data: URL; PNG, JPEG, GIF or WebP; at most 5 MiB, 10 per story) is saved to <backlogDir>/assets/<ID>/ and linked under ## Images. Writes the local file only; publish.next names the push step.",
         fields: &[
             REPOSITORY,
             Field {
@@ -2380,6 +2453,10 @@ const TOOLS: [Tool; 15] = [
             Field {
                 name: "epic",
                 kind: Kind::Text(64),
+            },
+            Field {
+                name: "images",
+                kind: Kind::List(&Kind::ImageEntry, story_images::MAX_IMAGES),
             },
             Field {
                 name: "allow_duplicate_title",

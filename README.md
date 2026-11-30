@@ -524,6 +524,7 @@ A registry server has no working tree, so it does not change a story file in pla
 - While the pull request is open, `story_show` returns `proposed` with `ref`, `content_sha256`, and `pr_url`. Send that `content_sha256` as `expected_sha256` for the next write, and read the branch with `ref`.
 - When the pull request is closed or merged, the next write starts from the default branch and replaces the old branch.
 - `story_create` takes an id above every id on every branch, so two open pull requests do not carry one id.
+- The `images` of `story_create` are committed on the same branch, under `<backlogDir>/assets/<ID>/`.
 - When GitHub does not open the pull request, the server removes the branch it pushed and returns the retryable error `forge_unavailable`.
 
 The App needs the permissions `Contents: write` and `Pull requests: write` on each registered repository.
@@ -568,6 +569,7 @@ node skills/story-time/scripts/story.mjs help
 
 ```
 story new --title "Reset password via emailed link" --statement "As a …, I want …, so that …." --ac "Given …, when …, then …"
+story new --title "Fix the chart legend" --image ~/shots/legend.png   # saved to backlog/assets/<ID>/, linked under ## Images
 story lint                   # INVEST / Definition of Ready, exit 1 on errors
 story rank --limit 5         # WSJF over ready, unblocked stories
 story set ST-001 size=3 value=8 time_criticality=5 risk_reduction=3 --note "poker 3/3/5"
