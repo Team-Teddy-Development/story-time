@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const TEST_ROOTS = ['skills/story-time/scripts/test', 'test'];
+const TEST_ROOTS = ['skills/story-time/scripts/test', 'test', 'installer/test'];
 
 const files = TEST_ROOTS.flatMap((dir) =>
   readdirSync(join(ROOT, dir))
