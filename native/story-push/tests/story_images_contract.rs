@@ -453,3 +453,103 @@ fn an_assets_directory_is_never_read_as_a_story() {
         [json!("ST-001")]
     );
 }
+
+// ST-219: `story set --image` on an existing story.
+
+const EXISTING: &str = "---\nid: ST-001\ntitle: Existing\nstatus: draft\ntype: story\ndepends_on: []\ncreated: 2026-11-01\nupdated: 2026-11-01\n---\n\n## Story\nAs a planner, I want a thing, so that it helps.\n\n## Changelog\n- 2026-11-01 created\n";
+
+fn today() -> String {
+    chrono::Utc::now().format("%Y-%m-%d").to_string()
+}
+
+// ST-219 AC1
+#[test]
+fn story_set_image_adds_an_images_section_before_the_changelog() {
+    let fixture = Fixture::new();
+    fixture.write("backlog/ST-001.md", EXISTING.as_bytes());
+    let shot = fixture.outside("Shot.png", PNG);
+    let out = fixture.ok(&["set", "ST-001", "--image", &shot]);
+    assert_eq!(out, "ST-001 updated.\n");
+    assert_eq!(fixture.read("backlog/assets/ST-001/1-shot.png"), PNG);
+    let story = fixture.text("backlog/ST-001.md");
+    assert!(
+        story.contains(&format!(
+            "## Images\n![Shot](assets/ST-001/1-shot.png)\n\n## Changelog\n- 2026-11-01 created\n- {} added image 1-shot.png\n",
+            today()
+        )),
+        "{story}"
+    );
+}
+
+// ST-219 AC1
+#[test]
+fn story_set_image_numbers_after_the_last_image_and_keeps_key_value_pairs() {
+    let fixture = Fixture::new();
+    fixture.ok(&[
+        "new",
+        "--title",
+        "Has one",
+        "--image",
+        &fixture.outside("a.png", PNG),
+    ]);
+    let b = fixture.outside("b.jpg", JPEG);
+    let c = fixture.outside("c.gif", GIF);
+    fixture.ok(&["set", "ST-001", "size=3", "--image", &b, "--image", &c]);
+    assert_eq!(fixture.read("backlog/assets/ST-001/2-b.jpg"), JPEG);
+    assert_eq!(fixture.read("backlog/assets/ST-001/3-c.gif"), GIF);
+    let story = fixture.text("backlog/ST-001.md");
+    assert!(story.contains("size: 3\n"), "{story}");
+    assert!(
+        story.contains(
+            "## Images\n![a](assets/ST-001/1-a.png)\n![b](assets/ST-001/2-b.jpg)\n![c](assets/ST-001/3-c.gif)\n\n## Changelog\n"
+        ),
+        "{story}"
+    );
+    assert!(
+        story.contains(&format!("- {} set size=3\n", today())),
+        "{story}"
+    );
+    assert!(
+        story.contains(&format!("- {} added images 2-b.jpg, 3-c.gif\n", today())),
+        "{story}"
+    );
+}
+
+// ST-219 AC2 and AC3
+#[test]
+fn story_set_image_refuses_and_changes_nothing() {
+    let fixture = Fixture::new();
+    fixture.write("backlog/ST-001.md", EXISTING.as_bytes());
+    let png = fixture.outside("ok.png", PNG);
+    let svg = fixture.outside("v.svg", SVG);
+    let big = fixture.outside("huge.png", &[PNG, &vec![0u8; LIMIT]].concat());
+    // Ten images already: an eleventh is refused.
+    fixture.write(
+        "backlog/ST-002.md",
+        EXISTING.replace("ST-001", "ST-002").as_bytes(),
+    );
+    for n in 1..=10 {
+        fixture.write(&format!("backlog/assets/ST-002/{n}-x.png"), PNG);
+    }
+    let cases: Vec<(Vec<&str>, &str)> = vec![
+        (vec!["ST-001", "--image", &svg], "PNG, JPEG, GIF or WebP"),
+        (vec!["ST-001", "--image", &big], "5 MiB"),
+        (vec!["ST-002", "--image", &png], "at most 10 images"),
+        (vec!["ST-404", "--image", &png], "ST-404 not found"),
+        (
+            vec!["ST-001", "status=bogus", "--image", &png],
+            "Unknown status",
+        ),
+        (vec!["ST-001", "status=ready", "--image", &png], "not ready"),
+    ];
+    let before = fixture.snapshot();
+    for (extra, cause) in cases {
+        let mut args = vec!["set"];
+        args.extend(&extra);
+        let output = fixture.story(&args);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{extra:?} succeeded");
+        assert!(stderr.contains(cause), "{extra:?}: {stderr}");
+        assert_eq!(fixture.snapshot(), before, "{extra:?} changed the project");
+    }
+}
