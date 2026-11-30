@@ -508,8 +508,14 @@ mod tests {
         let dir = scratch("fail");
         let image = Image::from_bytes("a.png", PNG.to_vec(), None, None).unwrap();
         let before = story("ST-001", vec![("Changelog", "- 2026-01-01 created")]);
-        let error =
-            attach(&dir, &before, &[image.clone()], "2026-01-02", &FailingStore).unwrap_err();
+        let error = attach(
+            &dir,
+            &before,
+            std::slice::from_ref(&image),
+            "2026-01-02",
+            &FailingStore,
+        )
+        .unwrap_err();
         assert!(error.contains("disk full"), "{error}");
         assert!(!dir.join(ASSETS).exists(), "a new assets folder is removed");
 
