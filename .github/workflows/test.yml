@@ -15,6 +15,22 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
+  npx-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Pack the npm package and run it through npx, as `npx story-time` will.
+      - run: |
+          mkdir -p "$RUNNER_TEMP/pack" "$RUNNER_TEMP/home"
+          npm pack --silent --pack-destination "$RUNNER_TEMP/pack"
+          cd "$RUNNER_TEMP/home"
+          HOME="$RUNNER_TEMP/home" npx --yes --package="$RUNNER_TEMP/pack/story-time-$(node -p "require('$GITHUB_WORKSPACE/package.json').version").tgz" story-time --agent all
+          test -f .claude/skills/story-time/SKILL.md
+          test -f .agents/skills/story-time/SKILL.md
+          test ! -e .claude/skills/story-time/scripts/test
   cartographer-preflight:
     runs-on: ubuntu-latest
     steps:
