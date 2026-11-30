@@ -29,6 +29,7 @@ pub mod note;
 mod org_index;
 pub mod otlp;
 pub mod planning;
+pub mod pr_plan;
 pub mod rank;
 pub(crate) mod refined;
 pub mod secret;
@@ -89,6 +90,7 @@ pub const NATIVE_COMMANDS: &[(&str, Native)] = &[
     ("note", |args| note::run(args).map(|out| (out, 0))),
     ("new", |args| new_story::run(args).map(|out| (out, 0))),
     ("rank", |args| rank::run(args).map(|out| (out, 0))),
+    ("pr-plan", |args| pr_plan::run(args).map(|out| (out, 0))),
     ("assignment", assignment::run),
     ("judge", judge::run),
     ("group", group::run),
