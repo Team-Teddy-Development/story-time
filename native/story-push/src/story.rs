@@ -20,6 +20,7 @@ const KEY_ORDER: &[&str] = &[
     "children",
     "remote",
     "remote_url",
+    "tracker_hash",
     "created",
     "updated",
 ];
@@ -143,6 +144,21 @@ pub fn serialize(story: &Value) -> Result<String, String> {
     ))
 }
 
+/// The frontmatter value of a tracker item ID: a number when it is all digits.
+pub fn remote_value(remote_id: &str) -> Result<Value, String> {
+    if !remote_id.is_empty() && remote_id.bytes().all(|c| c.is_ascii_digit()) {
+        let number = remote_id
+            .parse::<u64>()
+            .map_err(|_| "Remote ID exceeds integer range")?;
+        if number > 9_007_199_254_740_991 {
+            return Err("Remote ID exceeds exact numeric range".into());
+        }
+        Ok(json!(number))
+    } else {
+        Ok(json!(remote_id))
+    }
+}
+
 pub fn link(
     story: &Value,
     remote_id: &str,
@@ -158,17 +174,7 @@ pub fn link(
         "link" => "linked existing tracker item",
         _ => return Err(format!("Unsupported link action: {action}")),
     };
-    let remote = if !remote_id.is_empty() && remote_id.bytes().all(|c| c.is_ascii_digit()) {
-        let number = remote_id
-            .parse::<u64>()
-            .map_err(|_| "Remote ID exceeds integer range")?;
-        if number > 9_007_199_254_740_991 {
-            return Err("Remote ID exceeds exact numeric range".into());
-        }
-        json!(number)
-    } else {
-        json!(remote_id)
-    };
+    let remote = remote_value(remote_id)?;
     let mut out = story.clone();
     out.as_object_mut()
         .ok_or("Story must be an object")?

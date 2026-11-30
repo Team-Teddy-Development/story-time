@@ -112,16 +112,16 @@ fn publish_new_story_once() {
         "api --method PATCH repos/acme/shop/issues/17 --input -",
         issue,
     );
-    for _ in 0..2 {
+    for expected in ["https://github.com/acme/shop/issues/17", "\"unchanged\""] {
         let out = r.push();
         assert!(
             out.status.success(),
             "{}",
             String::from_utf8_lossy(&out.stderr)
         );
-        assert!(
-            String::from_utf8_lossy(&out.stdout).contains("https://github.com/acme/shop/issues/17")
-        );
+        // ST-221: the second push finds the card already in sync.
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(stdout.contains(expected), "{stdout}");
     }
     let calls = fs::read_to_string(r.0.join("gh-calls")).unwrap();
     assert_eq!(
