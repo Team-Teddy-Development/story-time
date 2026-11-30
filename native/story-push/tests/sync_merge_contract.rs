@@ -600,3 +600,67 @@ fn st163_a_bare_issue_reference_gets_one_merge_comment_and_no_state_comment() {
     assert_eq!(o.status.code(), Some(0));
     assert_eq!(count(&r.calls(), "issue comment"), 0, "{}", r.calls());
 }
+
+#[test]
+fn st164_the_no_pull_request_line_counts_only_mirrored_cards() {
+    let r = Repo::github();
+    r.card("ST-001", "ready", Some(12));
+    r.card("ST-002", "ready", Some(13));
+    r.card("ST-003", "ready", None);
+    let base = r.commit("base");
+    r.card("ST-001", "in-progress", Some(12));
+    r.card("ST-002", "in-progress", Some(13));
+    r.card("ST-003", "in-progress", None);
+    let push = r.commit("three cards, one unlinked");
+    r.last_success(&base);
+    r.issue(12, "OPEN");
+    r.issue(13, "OPEN");
+    let o = r.sync(&[]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", out(&o), err(&o));
+    let text = out(&o);
+    assert!(
+        text.contains(&format!("no pull request for {push}; mirrored 2 cards\n")),
+        "{text}"
+    );
+    assert!(text.contains("skipped ST-003: unlinked\n"), "{text}");
+}
+
+#[test]
+fn st164_a_failed_git_diff_of_a_commit_is_a_retryable_failure() {
+    let r = Repo::github();
+    r.card("ST-001", "ready", Some(12));
+    let base = r.commit("base");
+    r.card("ST-001", "in-progress", Some(12));
+    let push = r.commit("one card");
+    r.last_success(&base);
+    r.issue(12, "OPEN");
+    // A git that fails the per-commit diff (`<sha>^1 <sha>`) and runs every other command.
+    let real = Command::new("sh")
+        .args(["-c", "command -v git"])
+        .output()
+        .unwrap();
+    let real = String::from_utf8(real.stdout).unwrap();
+    let wrapper = r.0.join("bin/git");
+    fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\ncase \"$*\" in *'^1'*) echo 'fatal: injected' >&2; exit 128;; esac\nexec {} \"$@\"\n",
+            real.trim()
+        ),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let o = r.sync(&["--json"]);
+    let rep = report(&o);
+    assert_eq!(o.status.code(), Some(1), "{rep}");
+    assert!(
+        rep["failed"].as_array().unwrap().iter().any(|f| f["target"]
+            == format!("commit {push}")
+            && f["kind"] == "retryable"),
+        "{rep}"
+    );
+}
