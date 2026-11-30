@@ -626,6 +626,7 @@ node skills/story-time/scripts/story.mjs help
 ```
 story new --title "Reset password via emailed link" --statement "As a …, I want …, so that …." --ac "Given …, when …, then …"
 story new --title "Fix the chart legend" --image ~/shots/legend.png   # saved to backlog/assets/<ID>/, linked under ## Images
+story set ST-001 --image ~/shots/after.png                       # add an image to an existing story
 story lint                   # INVEST / Definition of Ready, exit 1 on errors
 story rank --limit 5         # WSJF over ready, unblocked stories
 story set ST-001 size=3 value=8 time_criticality=5 risk_reduction=3 --note "poker 3/3/5"

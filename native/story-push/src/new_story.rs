@@ -28,7 +28,7 @@ pub fn run(args: &[String]) -> Result<String, Failure> {
         None => std::env::var("STORY_TIME_PREFIX")
             .unwrap_or_else(|_| settings["prefix"].as_str().unwrap_or("ST").to_owned()),
     };
-    let images = read_images(&flags)?;
+    let images = story_images::from_paths(&flags.values("image").unwrap_or_default())?;
     let _lock = adoption_apply::lock_for_write(&loaded.root)?;
     let date = Utc::now().format("%Y-%m-%d").to_string();
     let story =
@@ -39,16 +39,6 @@ pub fn run(args: &[String]) -> Result<String, Failure> {
     } else {
         format!("{id} created: {}\n", dir.join(format!("{id}.md")).display())
     })
-}
-
-/// The images that `--image PATH` names, each validated, before anything is written (ST-218).
-fn read_images(flags: &Flags) -> Result<Vec<Image>, String> {
-    let paths = flags.values("image").unwrap_or_default();
-    story_images::check_count(paths.len())?;
-    paths
-        .iter()
-        .map(|path| Image::from_file(Path::new(path)))
-        .collect()
 }
 
 /// `createStory` followed by `FileSystemStoryRepository.save`, except that an id another process
@@ -120,14 +110,14 @@ pub(crate) fn create(
                 at,
                 (
                     story_images::SECTION.into(),
-                    text(&story_images::section(&id, images)),
+                    text(&story_images::section(&id, images, 0)),
                 ),
             );
         }
         let story = draft(flags, &id, title, kind, date, &with_images);
         match list::create(dir, &story) {
             Ok(()) => {
-                if let Err(error) = story_images::save(dir, &id, images) {
+                if let Err(error) = story_images::save(dir, &id, images, 0) {
                     let _ = std::fs::remove_file(dir.join(format!("{id}.md")));
                     return Err(CreateError::Other(error));
                 }

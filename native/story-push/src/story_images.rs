@@ -5,6 +5,7 @@
 //! `<backlogDir>/assets/<ID>/<n>-<slug>.<ext>` and the story links them from `## Images` with a
 //! path relative to the story file, so the link works in the repository as it stands.
 
+use crate::lenient_story::Js;
 use std::{
     fs,
     io::{self, Read},
@@ -158,7 +159,7 @@ pub(crate) fn check_count(count: usize) -> Result<(), String> {
     Ok(())
 }
 
-/// The file name of image `index` (0-based): `<n>-<slug>.<ext>`.
+/// The file name of image `index` (0-based over every image of the story): `<n>-<slug>.<ext>`.
 fn file_name(index: usize, image: &Image) -> String {
     format!("{}-{}.{}", index + 1, image.slug, image.format.extension())
 }
@@ -168,20 +169,97 @@ fn relative(id: &str, index: usize, image: &Image) -> String {
     format!("{ASSETS}/{id}/{}", file_name(index, image))
 }
 
-/// The body of the `## Images` section of story `id`: one markdown image per line.
-pub(crate) fn section(id: &str, images: &[Image]) -> String {
+/// The `## Images` lines of `images`, the first of them image number `first + 1` of story `id`.
+pub(crate) fn section(id: &str, images: &[Image], first: usize) -> String {
     images
         .iter()
         .enumerate()
-        .map(|(i, image)| format!("![{}]({})", image.alt, relative(id, i, image)))
+        .map(|(i, image)| format!("![{}]({})", image.alt, relative(id, first + i, image)))
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// The file names that `images` take when the first is image number `first + 1`.
+pub(crate) fn names(images: &[Image], first: usize) -> Vec<String> {
+    images
+        .iter()
+        .enumerate()
+        .map(|(i, image)| file_name(first + i, image))
+        .collect()
+}
+
+/// The images that `--image PATH` names, each validated (ST-218, ST-219).
+pub(crate) fn from_paths(paths: &[&str]) -> Result<Vec<Image>, String> {
+    check_count(paths.len())?;
+    paths
+        .iter()
+        .map(|path| Image::from_file(Path::new(path)))
+        .collect()
+}
+
+/// What story `id` already holds under `dir/assets/<id>/`: the highest `<n>-` number, which the
+/// next image follows, and how many files there are.
+pub(crate) fn existing(dir: &Path, id: &str) -> Result<(usize, usize), String> {
+    let folder = dir.join(ASSETS).join(id);
+    let entries = match fs::read_dir(&folder) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok((0, 0)),
+        Err(e) => return Err(format!("{}: {e}", folder.display())),
+    };
+    let (mut last, mut count) = (0, 0);
+    for entry in entries {
+        let name = entry
+            .map_err(|e| format!("{}: {e}", folder.display()))?
+            .file_name();
+        let name = name.to_string_lossy();
+        count += 1;
+        if let Some(n) = name
+            .split_once('-')
+            .and_then(|(n, _)| n.parse::<usize>().ok())
+        {
+            last = last.max(n);
+        }
+    }
+    Ok((last, count))
+}
+
+/// `story` with the lines of `images` appended to `## Images`. A story without the section
+/// gets it just before `## Changelog`, or last when it has no changelog.
+pub(crate) fn attach(story: &Js, id: &str, images: &[Image], first: usize) -> Js {
+    let lines = section(id, images, first);
+    let sections = story.get("sections");
+    let mut props = sections.props().to_vec();
+    match props.iter_mut().find(|(name, _)| name == SECTION) {
+        Some((_, body)) => {
+            let prev = body.string().trim_end().to_owned();
+            *body = Js::Str(if prev.is_empty() {
+                lines
+            } else {
+                format!("{prev}\n{lines}")
+            });
+        }
+        None => {
+            let at = props
+                .iter()
+                .position(|(name, _)| name == "Changelog")
+                .unwrap_or(props.len());
+            props.insert(at, (SECTION.into(), Js::Str(lines)));
+        }
+    }
+    let mut next = story.props().to_vec();
+    Js::set(&mut next, "sections", Js::Obj(props));
+    Js::Obj(next)
 }
 
 /// Writes the images of story `id` under `dir/assets/<id>/`. A file that exists is never
 /// replaced. On any failure the files this call wrote are removed again, so the caller can
 /// treat the write as all or nothing and compensate for the story file it made.
-pub(crate) fn save(dir: &Path, id: &str, images: &[Image]) -> Result<Vec<PathBuf>, String> {
+pub(crate) fn save(
+    dir: &Path,
+    id: &str,
+    images: &[Image],
+    first: usize,
+) -> Result<Vec<PathBuf>, String> {
     if images.is_empty() {
         return Ok(Vec::new());
     }
@@ -194,7 +272,7 @@ pub(crate) fn save(dir: &Path, id: &str, images: &[Image]) -> Result<Vec<PathBuf
     let outcome = (|| -> io::Result<()> {
         fs::create_dir_all(&folder)?;
         for (i, image) in images.iter().enumerate() {
-            let path = folder.join(file_name(i, image));
+            let path = folder.join(file_name(first + i, image));
             let mut file = fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -332,7 +410,7 @@ mod tests {
         let b = Image::from_bytes("b.png", PNG.to_vec(), None, None).unwrap();
         fs::create_dir_all(dir.join("assets/ST-001")).unwrap();
         fs::write(dir.join("assets/ST-001/2-b.png"), b"keep").unwrap();
-        let error = save(&dir, "ST-001", &[a.clone(), b]).unwrap_err();
+        let error = save(&dir, "ST-001", &[a.clone(), b], 0).unwrap_err();
         assert!(error.contains("ST-001"), "{error}");
         assert!(!dir.join("assets/ST-001/1-a.png").exists());
         assert_eq!(
@@ -340,9 +418,9 @@ mod tests {
             b"keep"
         );
 
-        let written = save(&dir, "ST-002", &[a]).unwrap();
+        let written = save(&dir, "ST-002", &[a], 0).unwrap();
         assert_eq!(written, [dir.join("assets/ST-002/1-a.png")]);
-        assert!(save(&dir, "../x", &[]).unwrap().is_empty());
+        assert!(save(&dir, "../x", &[], 0).unwrap().is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -137,7 +137,7 @@ part of either Rust push execution path.
 | `story sync-merge [--all] [--from SHA] [--workflow F] [--json]` | Mirror merged cards to their issues and comment once per PR on each named issue (CI, after a push to the default branch; GitHub and Gitea). Native Rust |
 | `story lint [id...] [--json]` | INVEST / Definition of Ready check. Exit 1 if any story has errors. Native Rust; read-only |
 | `story rank [--limit N] [--include-refined]` | WSJF ranking of ready, unblocked stories, why others were excluded, and the refined review queue, oldest first. Native Rust; read-only |
-| `story set <id> key=value... [--note N]` | Update fields with a changelog entry. `status=ready` is lint-gated. Native Rust |
+| `story set <id> key=value... [--note N] [--image PATH]...` | Update fields with a changelog entry. `status=ready` is lint-gated. `--image` adds images (key=value pairs optional), numbered after the story's last one, at most 10 per story. Native Rust |
 | `story note <id> "why"` | Log a prose edit (sections) in the changelog. Native Rust |
 | `story split <id> --from children.json` | Split into children atomically. A failure rolls everything back. Native Rust |
 | `story stats [--stale-days 30] [--json]` | Counts, points, unestimated and stale stories. Native Rust; read-only |
