@@ -666,3 +666,138 @@ fn st164_a_failed_git_diff_of_a_commit_is_a_retryable_failure() {
         "{rep}"
     );
 }
+
+// ST-166: the contract tests that docs/designs/merge-sync-design.md lists (lines 955-967).
+
+/// Merges #30 (ST-001, issue 12) and #31 (ST-002, issue 13) after `base`, with `between`
+/// commits between them.
+fn two_merges(r: &Repo, between: usize) -> (String, String, String) {
+    r.card("ST-001", "in-progress", Some(12));
+    r.card("ST-002", "in-progress", Some(13));
+    let base = r.commit("base");
+    r.card("ST-001", "done", Some(12));
+    let first = r.commit("Merge pull request #30");
+    for i in 0..between {
+        r.commit(&format!("direct {i}"));
+    }
+    r.card("ST-002", "done", Some(13));
+    let second = r.commit("Merge pull request #31");
+    r.pull(&first, 30, "Stories: ST-001 (#12)");
+    r.pull(&second, 31, "Stories: ST-002 (#13)");
+    r.issue(12, "OPEN");
+    r.issue(13, "OPEN");
+    (base, first, second)
+}
+
+#[test]
+fn st166_a_pull_request_merged_during_a_skipped_run_gets_its_comment_on_the_next_run() {
+    let r = Repo::github();
+    // The run for #30 never succeeded, so the last successful push run is still at base.
+    let (base, _, _) = two_merges(&r, 1);
+    r.last_success(&base);
+    let o = r.sync(&["--json"]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", out(&o), err(&o));
+    let rep = report(&o);
+    assert_eq!(rep["range"]["from"], base, "{rep}");
+    assert_eq!(rep["prs"], serde_json::json!([30, 31]), "{rep}");
+    let calls = r.calls();
+    assert_eq!(count(&calls, "issue comment 12 "), 1, "{calls}");
+    assert_eq!(count(&calls, "issue comment 13 "), 1, "{calls}");
+}
+
+#[test]
+fn st166_one_push_that_carries_two_merged_pull_requests_posts_both_comments() {
+    let r = Repo::github();
+    let (base, first, second) = two_merges(&r, 0);
+    r.last_success(&base);
+    let o = r.sync(&["--json"]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", out(&o), err(&o));
+    let rep = report(&o);
+    assert_eq!(rep["prs"], serde_json::json!([30, 31]), "{rep}");
+    let calls = r.calls();
+    let posted = |n: u64, sha: &str| {
+        calls
+            .lines()
+            .filter(|l| l.starts_with(&format!("issue comment {n} ")))
+            .count()
+            == 1
+            && rep["commented"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!({"issue": n, "pr": if sha == first { 30 } else { 31 }, "kind": "merge"}))
+    };
+    assert!(posted(12, &first), "{calls}\n{rep}");
+    assert!(posted(13, &second), "{calls}\n{rep}");
+}
+
+#[test]
+fn st166_after_a_run_with_a_missing_issue_exits_0_the_next_range_starts_after_that_push() {
+    let r = Repo::github();
+    let (base, merge) = merged_two(&r);
+    common::respond_first(&r.0, "issue view 13 ", 1, "", "HTTP 404: Not Found");
+    let o = r.sync(&["--json"]);
+    assert_eq!(o.status.code(), Some(0), "a 404 is permanent: {}", out(&o));
+    assert_eq!(report(&o)["range"]["from"], base);
+    // Exit 0 makes the run a success, so the next push run is anchored at its head.
+    r.last_success(&merge);
+    r.reset_calls();
+    let o = r.sync(&["--json"]);
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    let rep = report(&o);
+    assert_eq!(rep["range"]["from"], merge, "{rep}");
+    assert_eq!(rep["prs"], serde_json::json!([]), "{rep}");
+    assert_eq!(count(&r.calls(), "issue comment"), 0, "{}", r.calls());
+    assert_eq!(count(&r.calls(), "issue edit"), 0, "{}", r.calls());
+}
+
+#[test]
+fn st166_a_rerun_posts_a_missed_merge_comment_once() {
+    let r = Repo::github();
+    let (_, merge) = merged_two(&r);
+    common::respond_first(&r.0, "issue comment 12", 1, "", "HTTP 502");
+    let o = r.sync(&["--json"]);
+    assert_eq!(o.status.code(), Some(1), "{}", out(&o));
+    assert_eq!(count(&r.calls(), "issue comment 13 "), 1, "{}", r.calls());
+    // Drop the injected failure; issue 13 now carries the bot's marker.
+    fs::write(
+        r.0.join("responses.tsv"),
+        fs::read_to_string(r.0.join("responses.tsv"))
+            .unwrap()
+            .lines()
+            .filter(|l| !l.starts_with("issue comment 12"))
+            .map(|l| format!("{l}\n"))
+            .collect::<String>(),
+    )
+    .unwrap();
+    let marker = format!("Merged in #20 ({merge})\n<!-- story-time:v1:merge-sync={merge} -->");
+    r.comments(13, &[(BOT, &marker)]);
+    r.reset_calls();
+    let o = r.sync(&["--json"]);
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    assert_eq!(count(&r.calls(), "issue comment 12 "), 1, "{}", r.calls());
+    assert_eq!(count(&r.calls(), "issue comment 13 "), 0, "{}", r.calls());
+    r.comments(12, &[(BOT, &marker)]);
+    r.reset_calls();
+    assert_eq!(r.sync(&[]).status.code(), Some(0));
+    assert_eq!(count(&r.calls(), "issue comment"), 0, "{}", r.calls());
+}
+
+#[test]
+fn st166_an_unreadable_run_history_takes_the_all_path_and_posts_no_comment() {
+    let r = Repo::github();
+    let _ = merged_two(&r);
+    common::respond_first(&r.0, "run list", 1, "", "HTTP 403: Forbidden");
+    let o = r.sync(&["--json"]);
+    let rep = report(&o);
+    assert_eq!(rep["range"]["mode"], "all", "{rep}");
+    assert_eq!(
+        rep["range"]["reason"], "run history cannot be read",
+        "{rep}"
+    );
+    assert!(
+        out(&o).contains("run history cannot be read"),
+        "{}",
+        out(&o)
+    );
+    assert_eq!(count(&r.calls(), "issue comment"), 0, "{}", r.calls());
+}
