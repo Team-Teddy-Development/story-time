@@ -2219,7 +2219,7 @@ struct Tool {
     run: fn(&Server, &Map<String, Value>) -> Result<Value, ToolError>,
 }
 
-const TOOLS: [Tool; 15] = [
+const TOOLS: [Tool; 16] = [
     Tool {
         name: "story_config",
         hints: READ,
@@ -2357,6 +2357,37 @@ const TOOLS: [Tool; 15] = [
         required: &[],
         output: agile::forecast_schema,
         run: agile::story_forecast,
+    },
+    Tool {
+        name: "story_pr_plan",
+        hints: READ,
+        description: "The JSON of `story pr-plan`: an advisory plan that delivers stories in fewer pull requests, so fewer PRs run CI. Stories joined by depends_on become a ladder of stacked PRs (each rung's `base` is the PR number of the rung before it, null for the default branch), packed within the limits; independent stories that share an epic or a backticked file path are bundled into one PR; the rest ship alone. `waiting` lists stories whose dependency is neither done nor planned, `unknown` the unsized ones. Plans every ready story unless `ids` names the stories. Call it before opening PRs for two or more stories. Writes nothing.",
+        fields: &[
+            REPOSITORY,
+            Field {
+                name: "ids",
+                kind: Kind::List(&Kind::NonEmpty(64), 100),
+            },
+            Field {
+                name: "max_points",
+                kind: Kind::Integer {
+                    min: 1,
+                    max: 1000,
+                    default: 8,
+                },
+            },
+            Field {
+                name: "max_stories",
+                kind: Kind::Integer {
+                    min: 1,
+                    max: 100,
+                    default: 3,
+                },
+            },
+        ],
+        required: &[],
+        output: agile::pr_plan_schema,
+        run: agile::story_pr_plan,
     },
     Tool {
         name: "story_update",
@@ -2637,6 +2668,7 @@ impl Tool {
                 | "story_velocity"
                 | "story_burndown"
                 | "story_forecast"
+                | "story_pr_plan"
         )
     }
 
