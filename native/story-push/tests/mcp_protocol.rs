@@ -359,7 +359,8 @@ fn read_tools_match_their_output_schemas_and_agree_with_the_cli() {
             "story_taxonomy_propose",
             "story_velocity",
             "story_burndown",
-            "story_forecast"
+            "story_forecast",
+            "story_pr_plan"
         ]
     );
 
@@ -583,7 +584,7 @@ fn modern_and_legacy_clients_both_work_and_version_faults_use_their_codes() {
     );
     let tools = modern.modern("tools/list", json!({}));
     assert_eq!(tools["result"]["resultType"], "complete");
-    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 8);
+    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 9);
     assert!(tools["result"].get("nextCursor").is_none());
     for tool in tools["result"]["tools"].as_array().unwrap() {
         assert_eq!(
@@ -640,7 +641,7 @@ fn modern_and_legacy_clients_both_work_and_version_faults_use_their_codes() {
     assert_eq!(init["result"]["serverInfo"]["name"], "story-time");
     legacy.notify(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
     let tools = legacy.send(&request("tools/list", json!({})));
-    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 8);
+    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 9);
     assert!(tools["result"].get("resultType").is_none());
     let called = legacy.send(&request(
         "tools/call",
@@ -996,7 +997,7 @@ fn story_lint_reads_an_outside_machine_the_same_whether_it_exists() {
     server.finish();
 }
 
-const READ_TOOLS: [&str; 8] = [
+const READ_TOOLS: [&str; 9] = [
     "story_config",
     "story_list",
     "story_show",
@@ -1005,6 +1006,7 @@ const READ_TOOLS: [&str; 8] = [
     "story_velocity",
     "story_burndown",
     "story_forecast",
+    "story_pr_plan",
 ];
 
 fn tool_names(server: &mut Server) -> Vec<String> {
@@ -1759,6 +1761,40 @@ fn story_burndown_returns_the_json_of_story_burndown() {
         .unwrap();
     assert_eq!(day["remaining"], 5);
     server.finish();
+}
+
+#[test]
+fn story_pr_plan_returns_the_json_of_story_pr_plan() {
+    let fixture = Fixture::new().with_stories(12);
+    let before = fixture.snapshot();
+    let mut server = fixture.server();
+    let schemas = output_schemas(&mut server);
+
+    let ready = server.tool("story_pr_plan", json!({}));
+    let got = report(&ready, &schemas["story_pr_plan"], "story_pr_plan");
+    assert_eq!(got, fixture.cli(&["pr-plan", "--json"]));
+    assert_eq!(got["advisory"], true);
+
+    let args = json!({"ids": ["ST-001", "ST-002", "ST-003"], "max_points": 4, "max_stories": 2});
+    let narrowed = server.tool("story_pr_plan", args);
+    let got = report(&narrowed, &schemas["story_pr_plan"], "story_pr_plan");
+    let cli = fixture.cli(&[
+        "pr-plan",
+        "--ids",
+        "ST-001,ST-002,ST-003",
+        "--max-points",
+        "4",
+        "--max-stories",
+        "2",
+        "--json",
+    ]);
+    assert_eq!(got, cli);
+    assert_eq!(got["groups"][0]["kind"], "ladder", "{got:#}");
+
+    let missing = server.tool("story_pr_plan", json!({"ids": ["ST-404"]}));
+    assert_eq!(tool_error(&missing)["code"], "story_not_found");
+    server.finish();
+    assert_eq!(fixture.snapshot(), before);
 }
 
 #[test]

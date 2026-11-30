@@ -14,7 +14,8 @@ use planner::{Group, Limits, Plan};
 use serde_json::{json, Value};
 use source::{BacklogSource, Scope, StorySource};
 
-pub const USAGE: &str = "Usage: story pr-plan [--ids A,B] [--max-points N] [--max-stories N] [--json]";
+pub const USAGE: &str =
+    "Usage: story pr-plan [--ids A,B] [--max-points N] [--max-stories N] [--json]";
 
 const DEFINITION: &str = "stories joined by depends_on are stacked in dependency order and packed into rungs within the limits; a chain that needs more than one rung is a ladder whose rungs each base on the rung before; independent stories that share an epic or a backticked file path are bundled first-fit within the limits; a story whose dependency is neither settled nor planned waits; an unsized story is never bundled";
 

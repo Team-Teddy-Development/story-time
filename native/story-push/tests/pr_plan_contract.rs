@@ -68,7 +68,12 @@ impl Project {
         fs::read_dir(self.0.join("backlog"))
             .unwrap()
             .map(|e| e.unwrap())
-            .map(|e| (e.file_name().into_string().unwrap(), fs::read(e.path()).unwrap()))
+            .map(|e| {
+                (
+                    e.file_name().into_string().unwrap(),
+                    fs::read(e.path()).unwrap(),
+                )
+            })
             .collect()
     }
 }
@@ -95,14 +100,34 @@ fn backlog() -> Project {
     p.story("ST-001", "ready", "size: 5\ndepends_on: []\n", "")
         .story("ST-002", "ready", "size: 5\ndepends_on: [ST-001]\n", "")
         .story("ST-003", "ready", "size: 3\ndepends_on: [ST-002]\n", "")
-        .story("ST-004", "ready", "size: 2\ndepends_on: []\n", "Touches `src/report.rs`.")
-        .story("ST-005", "ready", "size: 1\ndepends_on: []\n", "Also edits `src/report.rs`.")
-        .story("ST-006", "ready", "size: 2\ndepends_on: []\n", "Touches `src/other.rs`.")
+        .story(
+            "ST-004",
+            "ready",
+            "size: 2\ndepends_on: []\n",
+            "Touches `src/report.rs`.",
+        )
+        .story(
+            "ST-005",
+            "ready",
+            "size: 1\ndepends_on: []\n",
+            "Also edits `src/report.rs`.",
+        )
+        .story(
+            "ST-006",
+            "ready",
+            "size: 2\ndepends_on: []\n",
+            "Touches `src/other.rs`.",
+        )
         .story("ST-007", "ready", "size: 1\ndepends_on: [ST-010]\n", "")
         .story("ST-008", "ready", "depends_on: []\n", "")
         .story("ST-009", "done", "size: 1\ndepends_on: []\n", "")
         .story("ST-010", "draft", "size: 1\ndepends_on: []\n", "")
-        .story("ST-011", "ready", "size: 1\ndepends_on: [ST-009]\n", "Touches `src/other.rs`.");
+        .story(
+            "ST-011",
+            "ready",
+            "size: 1\ndepends_on: [ST-009]\n",
+            "Touches `src/other.rs`.",
+        );
     p
 }
 
@@ -140,13 +165,23 @@ fn json_plans_every_ready_story_into_ladders_bundles_and_singles() {
     assert_eq!(groups[3]["prs"][0]["points"], Value::Null);
 
     assert_eq!(plan["waiting"], json!([{"id": "ST-007", "on": ["ST-010"]}]));
-    assert_eq!(plan["unknown"], json!([{"id": "ST-008", "reason": "not sized"}]));
+    assert_eq!(
+        plan["unknown"],
+        json!([{"id": "ST-008", "reason": "not sized"}])
+    );
 }
 
 #[test]
 fn ids_and_limits_narrow_the_plan() {
     let p = backlog();
-    let plan = p.plan(&["--ids", "ST-001,ST-002,ST-003", "--max-points", "20", "--max-stories", "2"]);
+    let plan = p.plan(&[
+        "--ids",
+        "ST-001,ST-002,ST-003",
+        "--max-points",
+        "20",
+        "--max-stories",
+        "2",
+    ]);
     assert_eq!(plan["limits"], json!({"max_points": 20, "max_stories": 2}));
     assert_eq!(plan["stories"], 3);
     let rungs = plan["groups"][0]["prs"].as_array().unwrap();
@@ -169,9 +204,16 @@ fn an_unknown_id_or_a_bad_limit_is_a_usage_error() {
 fn text_output_names_each_pr_and_the_runs_saved() {
     let p = backlog();
     let out = p.run(&["pr-plan"]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(text.contains("8 stories in 5 PRs (3 fewer PR runs)"), "{text}");
+    assert!(
+        text.contains("8 stories in 5 PRs (3 fewer PR runs)"),
+        "{text}"
+    );
     assert!(text.contains("Ladder:"), "{text}");
     assert!(text.contains("PR 2 (base PR 1): ST-002, ST-003"), "{text}");
     assert!(text.contains("Bundle: PR 3: ST-004, ST-005"), "{text}");

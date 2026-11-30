@@ -70,7 +70,10 @@ pub(crate) struct Plan {
 
 impl Plan {
     pub(crate) fn stories(&self) -> usize {
-        self.groups.iter().map(|g| g.prs().iter().map(|p| p.ids.len()).sum::<usize>()).sum()
+        self.groups
+            .iter()
+            .map(|g| g.prs().iter().map(|p| p.ids.len()).sum::<usize>())
+            .sum()
     }
 
     pub(crate) fn pull_requests(&self) -> usize {
@@ -142,7 +145,10 @@ fn waiting(candidates: &[Candidate], settled: &BTreeSet<String>) -> Vec<Waiting>
                     .filter(|d| !settled.contains(*d) && !open.contains(d.as_str()))
                     .cloned()
                     .collect();
-                (!on.is_empty()).then(|| Waiting { id: c.id.clone(), on })
+                (!on.is_empty()).then(|| Waiting {
+                    id: c.id.clone(),
+                    on,
+                })
             })
             .collect();
         if next.is_empty() {
@@ -244,11 +250,7 @@ fn bundles(planned: &[&Candidate], loose: &[usize], limits: &Limits) -> Vec<(usi
     let mut open: Vec<usize> = loose.to_vec();
     let mut spent: BTreeSet<&str> = BTreeSet::new();
     loop {
-        let bundleable = |i: &usize| {
-            planned[*i]
-                .points
-                .is_some_and(|p| p <= limits.max_points)
-        };
+        let bundleable = |i: &usize| planned[*i].points.is_some_and(|p| p <= limits.max_points);
         let mut best: Option<(&str, Vec<usize>)> = None;
         for &i in open.iter().filter(|i| bundleable(i)) {
             for area in &planned[i].areas {
@@ -452,11 +454,7 @@ mod tests {
             story("ST-3", Some(2.0), &[], &["src/a.rs"]),
         ];
         let plan = plan(&stories, &none(), &small());
-        let bundles: Vec<Vec<&str>> = plan
-            .groups
-            .iter()
-            .map(|g| ids(&g.prs()[0]))
-            .collect();
+        let bundles: Vec<Vec<&str>> = plan.groups.iter().map(|g| ids(&g.prs()[0])).collect();
         assert_eq!(bundles, [vec!["ST-1", "ST-3"], vec!["ST-2"]]);
     }
 
@@ -486,8 +484,14 @@ mod tests {
         assert_eq!(
             plan.waiting,
             [
-                Waiting { id: "ST-1".into(), on: vec!["ST-9".into()] },
-                Waiting { id: "ST-2".into(), on: vec!["ST-1".into()] },
+                Waiting {
+                    id: "ST-1".into(),
+                    on: vec!["ST-9".into()]
+                },
+                Waiting {
+                    id: "ST-2".into(),
+                    on: vec!["ST-1".into()]
+                },
             ]
         );
         let [Group::Single(pr)] = plan.groups.as_slice() else {
@@ -544,7 +548,11 @@ mod tests {
             story("ST-3", Some(1.0), &[], &["epic:EP-1"]),
         ];
         let plan = plan(&stories, &none(), &small());
-        let firsts: Vec<&str> = plan.groups.iter().map(|g| g.prs()[0].ids[0].as_str()).collect();
+        let firsts: Vec<&str> = plan
+            .groups
+            .iter()
+            .map(|g| g.prs()[0].ids[0].as_str())
+            .collect();
         assert_eq!(firsts, ["ST-1", "ST-2"]);
     }
 }

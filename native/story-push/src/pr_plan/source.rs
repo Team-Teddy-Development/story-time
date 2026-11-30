@@ -67,7 +67,11 @@ impl StorySource for BacklogSource {
 fn candidate(story: &Js) -> Candidate {
     let points = match story.get("size") {
         Js::Num(n) if n.is_finite() && *n >= 0.0 => Some(*n),
-        Js::Str(s) => s.trim().parse::<f64>().ok().filter(|n| n.is_finite() && *n >= 0.0),
+        Js::Str(s) => s
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|n| n.is_finite() && *n >= 0.0),
         _ => None,
     };
     let depends_on = match story.get("depends_on") {

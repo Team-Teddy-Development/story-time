@@ -1,9 +1,9 @@
 //! `story_velocity`, `story_burndown` and `story_forecast`: the read-only tools of the delivery
-//! figures (ST-197). Each one runs the code of its CLI command on the repository's story files
+//! figures (ST-197), and `story_pr_plan`, the PR ladders and bundles of `story pr-plan` (ST-225). Each one runs the code of its CLI command on the repository's story files
 //! and returns that command's JSON, so a tool and its command cannot disagree.
 
 use super::{fail, invalid, strings, with_redactions, Repo, Server, ToolError};
-use crate::{burndown, forecast, metrics, sprint, Failure};
+use crate::{burndown, forecast, metrics, pr_plan, sprint, Failure};
 use chrono::{NaiveDate, Utc};
 use serde_json::{json, Map, Value};
 use std::fs;
@@ -131,6 +131,26 @@ pub(super) fn story_forecast(
     Ok(repo.at(report(&repo, forecast::run, flags)?))
 }
 
+pub(super) fn story_pr_plan(
+    server: &Server,
+    args: &Map<String, Value>,
+) -> Result<Value, ToolError> {
+    let repo = server.open(args)?;
+    let mut flags = Vec::new();
+    if let Some(ids) = strings(args, "ids") {
+        for id in &ids {
+            repo.check_id(id)?;
+        }
+        flags.push(("ids", ids.join(",")));
+    }
+    for (key, flag) in [("max_points", "max-points"), ("max_stories", "max-stories")] {
+        if let Some(n) = args.get(key).and_then(Value::as_u64) {
+            flags.push((flag, n.to_string()));
+        }
+    }
+    Ok(repo.at(report(&repo, pr_plan::run, flags)?))
+}
+
 fn nullable_number() -> Value {
     json!({"type": ["number", "null"]})
 }
@@ -231,6 +251,57 @@ pub(super) fn forecast_schema() -> Value {
                     "date": {"type": "string"},
                     "reason": {"type": "string"},
                 }
+            }},
+            "unknown": unknown(),
+        }
+    }))
+}
+
+pub(super) fn pr_plan_schema() -> Value {
+    let ids = json!({"type": "array", "items": {"type": "string"}});
+    with_redactions(json!({
+        "type": "object",
+        "required": [
+            "advisory", "definition", "limits", "stories", "pull_requests", "saved", "groups",
+            "waiting", "unknown"
+        ],
+        "properties": {
+            "advisory": {"type": "boolean", "enum": [true]},
+            "definition": {"type": "string"},
+            "limits": {
+                "type": "object",
+                "required": ["max_points", "max_stories"],
+                "properties": {
+                    "max_points": {"type": "number"},
+                    "max_stories": {"type": "integer", "minimum": 1},
+                }
+            },
+            "stories": {"type": "integer", "minimum": 0},
+            "pull_requests": {"type": "integer", "minimum": 0},
+            "saved": {"type": "integer", "minimum": 0},
+            "groups": {"type": "array", "items": {
+                "type": "object",
+                "required": ["kind", "prs"],
+                "properties": {
+                    "kind": {"type": "string", "enum": ["ladder", "bundle", "single"]},
+                    "prs": {"type": "array", "items": {
+                        "type": "object",
+                        "required": ["pr", "ids", "points", "base", "shared", "reason"],
+                        "properties": {
+                            "pr": {"type": "integer", "minimum": 1},
+                            "ids": ids,
+                            "points": nullable_number(),
+                            "base": {"type": ["integer", "null"]},
+                            "shared": ids,
+                            "reason": {"type": "string"},
+                        }
+                    }},
+                }
+            }},
+            "waiting": {"type": "array", "items": {
+                "type": "object",
+                "required": ["id", "on"],
+                "properties": {"id": {"type": "string"}, "on": ids}
             }},
             "unknown": unknown(),
         }
