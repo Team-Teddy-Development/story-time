@@ -1,11 +1,35 @@
 {
   "name": "story-time",
   "version": "0.1.0",
-  "private": true,
   "description": "Agent skills for story refinement, goal-based sprint planning, and the story delivery lifecycle.",
+  "keywords": [
+    "agile",
+    "user-stories",
+    "backlog",
+    "skills",
+    "claude-code",
+    "codex"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Team-Teddy-Development/story-time.git"
+  },
+  "homepage": "https://github.com/Team-Teddy-Development/story-time#readme",
+  "bugs": "https://github.com/Team-Teddy-Development/story-time/issues",
   "type": "module",
   "license": "MIT",
-  "engines": { "node": ">=20" },
+  "bin": {
+    "story-time": "bin/story-time.mjs"
+  },
+  "files": [
+    "bin/",
+    "installer/src/",
+    "skills/",
+    "!skills/*/scripts/test/"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "test": "node scripts/run-tests.mjs",
     "install:codex": "cargo run --locked --manifest-path native/story-push/Cargo.toml --bin story-install-skills -- --agent codex",
