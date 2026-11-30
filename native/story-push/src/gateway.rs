@@ -1474,6 +1474,15 @@ impl Gateway {
     }
 
     /// The configured repository, `owner/name`, for GitHub and Gitea.
+    /// One issue of a Gitea tracker, as `GET /repos/{owner}/{repo}/issues/{n}` returns it. A
+    /// pull request is an issue there, with `pull_request` set (ST-161, `check-pr`).
+    pub(crate) fn gitea_issue(&self, n: u64) -> Result<Value, String> {
+        match &self.backend {
+            Backend::Gitea(gitea) => gitea.api(Method::GET, &format!("/issues/{n}"), None),
+            _ => Err("The tracker is not Gitea.".into()),
+        }
+    }
+
     pub(crate) fn repo_name(&self) -> Option<String> {
         match &self.backend {
             Backend::Github { repo, .. } => Some(repo.clone()),

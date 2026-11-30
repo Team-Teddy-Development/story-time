@@ -34,6 +34,8 @@ mod http;
 mod propose;
 mod registry;
 mod retry;
+#[cfg(test)]
+mod schema_tests;
 mod workspace;
 use caller::{Caller, Scope};
 use workspace::{Refusal, Workspace};
@@ -682,20 +684,25 @@ impl Server {
     ///
     /// A server with a registry builds the org of the repository `of` from it: every registered
     /// repository of that org at the head of its default branch, with the prefixes that the
-    /// registry declares. A repository that the server cannot read fails the call, because a
-    /// link into it cannot be checked. A repository of another org is not part of the index, so
-    /// no link resolves into it.
-    fn org(&self, of: &str) -> Result<Option<OrgIndex>, ToolError> {
+    /// registry declares. A repository that the server cannot read is kept as unreadable with
+    /// its error (ST-226): only a story that needs it fails, through [`Org::need`]. A repository
+    /// of another org is not part of the index, so no link resolves into it.
+    fn org(&self, of: &str) -> Result<Option<Org>, ToolError> {
         let keys = self.org_keys(of);
         if self.keys().len() < 2 && self.workspace.is_none() {
             return Ok(None);
         }
         let mut repos = Vec::new();
+        let mut unreadable = Vec::new();
         for key in keys {
             let named = Map::from_iter([("repository".to_owned(), json!(key))]);
             let repo = match self.open(&named) {
                 Ok(repo) => repo,
                 Err(error) if error.code == "not_configured" => continue,
+                Err(error) if error.code == "repository_unavailable" && key != of => {
+                    unreadable.push((key, error));
+                    continue;
+                }
                 Err(error) => return Err(error),
             };
             let (stories, _) = repo.stories()?;
@@ -705,7 +712,13 @@ impl Server {
                 stories,
             });
         }
-        Ok(Some(OrgIndex::new(repos)))
+        let index = unreadable
+            .iter()
+            .fold(OrgIndex::new(repos), |index, (key, _)| {
+                let prefixes = self.declared(key).unwrap_or_default().to_vec();
+                index.with_unreadable(key.clone(), prefixes)
+            });
+        Ok(Some(Org { index, unreadable }))
     }
 
     /// The keys of the repositories in the org of the repository `of`. The local roots of a
@@ -731,6 +744,40 @@ impl Server {
         let repos = self.workspace.as_ref()?.repos();
         let repo = repos.iter().find(|repo| repo.key == key)?;
         Some(&repo.prefixes)
+    }
+}
+
+/// The org of a repository and the repositories of it that the server could not read, each
+/// with its error (ST-226). An unreadable repository is unknown, not empty.
+struct Org {
+    index: OrgIndex,
+    unreadable: Vec<(String, ToolError)>,
+}
+
+impl Org {
+    /// Fails with the error of an unreadable repository when the story `story` needs it: it
+    /// links or names an id that repository could hold, or it is a spike whose dependents it
+    /// could hold. `extra` are more ids the call links the story to.
+    fn need(&self, story: &Js, extra: &[&str]) -> Result<(), ToolError> {
+        let (mut links, mentions) = lint::named_ids(story);
+        links.extend_from_slice(extra);
+        let id = match story.get("id") {
+            Js::Str(id) if lint::is_spike(story) => Some(id.as_str()),
+            _ => None,
+        };
+        let Some(key) = self.index.unreadable_for(&links, &mentions, id) else {
+            return Ok(());
+        };
+        let (_, error) = self
+            .unreadable
+            .iter()
+            .find(|(k, _)| k == key)
+            .expect("recorded");
+        Err(ToolError {
+            code: error.code,
+            message: error.message.clone(),
+            details: error.details.clone(),
+        })
     }
 }
 
@@ -1410,10 +1457,15 @@ fn story_lint(server: &Server, args: &Map<String, Value>) -> Result<Value, ToolE
             .collect::<Result<_, _>>()?,
     };
     let org = server.org(&repo.root.key)?;
+    if let Some(org) = &org {
+        for story in &targets {
+            org.need(story, &[])?;
+        }
+    }
     let ctx = lint::Context {
         stories: Some(&all),
         root: Some(&repo.root.path),
-        org: org.as_ref(),
+        org: org.as_ref().map(|org| &org.index),
         declared: server.declared(&repo.root.key),
         refined_stale_days: lint::refined_stale_days(&repo.settings),
     };
@@ -1611,6 +1663,14 @@ fn update_in(server: &Server, repo: &Repo, args: &Map<String, Value>) -> Result<
     }
     let note = args.get("note").and_then(Value::as_str);
     let org = server.org(&repo.root.key)?;
+    if let Some(org) = &org {
+        let named: Vec<&str> = changes
+            .iter()
+            .filter(|(key, _)| matches!(key.as_str(), "depends_on" | "relates_to"))
+            .flat_map(|(_, raw)| lint::ids_in(raw))
+            .collect();
+        org.need(&current, &named)?;
+    }
     let change = set::apply(
         &current,
         &changes,
@@ -1618,7 +1678,7 @@ fn update_in(server: &Server, repo: &Repo, args: &Map<String, Value>) -> Result<
         false,
         &repo.dir,
         &repo.root.path,
-        org.as_ref(),
+        org.as_ref().map(|org| &org.index),
     )
     .map_err(|refusal| match refusal {
         set::Refusal::Immutable(key) => field_error(
@@ -1781,6 +1841,114 @@ fn accept_in(repo: &Repo, args: &Map<String, Value>) -> Result<Value, ToolError>
     );
     repo.save_unblocked(&unblocked, &mut result)?;
     Ok(result)
+}
+
+fn story_edit_criteria(server: &Server, args: &Map<String, Value>) -> Result<Value, ToolError> {
+    let (repo, _lock) = server.lock(args)?;
+    edit_criteria_in(&repo, args)
+}
+
+/// Statuses whose criteria are history, not a plan to refine.
+const CRITERIA_CLOSED: [&str; 3] = ["done", "split", "archived"];
+
+/// `story_edit_criteria` (ST-174): the Acceptance Criteria section is replaced and one line is
+/// appended to the changelog. Every other section and every frontmatter field, `updated`
+/// included, stay as they were, so the reviewed diff shows only the criteria and the entry.
+fn edit_criteria_in(repo: &Repo, args: &Map<String, Value>) -> Result<Value, ToolError> {
+    let id = args["id"].as_str().unwrap_or_default();
+    let expected = args["expected_sha256"].as_str().unwrap_or_default();
+    let criteria = criteria_lines(&args["acceptance_criteria"])?;
+    let (current, bytes) = repo.story(id)?;
+    let before = sha(&bytes);
+    if before != expected {
+        return Err(conflict(id, expected, &before));
+    }
+    let status = current.get("status").string();
+    if CRITERIA_CLOSED.contains(&status.as_str()) {
+        return Err(ToolError {
+            code: "lifecycle_refused",
+            message: format!("{id} is {status}; its acceptance criteria are not edited."),
+            details: json!({"id": id, "status": status}),
+        });
+    }
+    if matches!(
+        current.get("sections").get("Acceptance Criteria"),
+        Js::Undefined
+    ) {
+        return Err(fail(
+            "lifecycle_refused",
+            "The story has no Acceptance Criteria section to replace.",
+        ));
+    }
+    let section = criteria
+        .iter()
+        .map(|c| format!("- [ ] {c}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut sections = current.get("sections").props().to_vec();
+    Js::set(&mut sections, "Acceptance Criteria", Js::Str(section));
+    let mut next = current.props().to_vec();
+    Js::set(&mut next, "sections", Js::Obj(sections));
+    let note = args
+        .get("note")
+        .and_then(Value::as_str)
+        .map(lenient_story::trim)
+        .filter(|n| !n.is_empty());
+    let line = match note {
+        Some(note) => format!(
+            "edited acceptance criteria ({}) \u{2014} {note}",
+            criteria.len()
+        ),
+        None => format!("edited acceptance criteria ({})", criteria.len()),
+    };
+    let date = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let mut next = lenient_story::append_changelog(&Js::Obj(next), &line, &date)
+        .props()
+        .to_vec();
+    Js::set(&mut next, "updated", current.get("updated").clone());
+    let next = Js::Obj(next);
+    let after = repo.save(&next)?;
+    Ok(repo.written(
+        "story_edit_criteria",
+        "updated",
+        &next,
+        &before,
+        &after,
+        vec!["Acceptance Criteria".into()],
+        Some(line),
+    ))
+}
+
+/// The replacement criteria: at least one, each one Given/When/Then line.
+fn criteria_lines(value: &Value) -> Result<Vec<String>, ToolError> {
+    let items = value.as_array().map(Vec::as_slice).unwrap_or_default();
+    if items.is_empty() {
+        return Err(invalid(
+            "/acceptance_criteria",
+            "Give at least one acceptance criterion.".into(),
+        ));
+    }
+    items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            let text = lenient_story::trim(item.as_str().unwrap_or_default());
+            let refuse = |why: &str| {
+                field_error(
+                    "invalid_value",
+                    &format!("acceptance_criteria/{i}"),
+                    format!("Criterion {}: {why}", i + 1),
+                )
+            };
+            if text.contains(['\n', '\r']) {
+                Err(refuse("a criterion is one line."))
+            } else if !lint::GHERKIN.is_match(text) {
+                Err(refuse("write it as Given ..., when ..., then ...."))
+            } else {
+                Ok(text.to_owned())
+            }
+        })
+        .collect()
 }
 
 fn story_note(server: &Server, args: &Map<String, Value>) -> Result<Value, ToolError> {
@@ -1965,7 +2133,7 @@ impl Kind {
             Kind::Sha256 => json!({"type": "string", "pattern": "^[0-9a-f]{64}$"}),
             Kind::EvidenceEntries => json!({
                 "type": "array", "minItems": 1, "maxItems": 100,
-                "items": object(&["criterion", "evidence"], json!({
+                "items": input_object(&["criterion", "evidence"], json!({
                     "criterion": {"type": "integer", "minimum": 1, "maximum": 100},
                     "evidence": {"type": "string", "minLength": 1, "maxLength": 2000}
                 }))
@@ -1983,7 +2151,7 @@ impl Kind {
                 "type": "array",
                 "minItems": 1,
                 "maxItems": 10,
-                "items": object(
+                "items": input_object(
                     &["epic", "feature", "feature_description", "stories"],
                     json!({
                         "epic": {"type": "string", "minLength": 1, "maxLength": 50},
@@ -1994,7 +2162,7 @@ impl Kind {
                     })
                 )
             }),
-            Kind::ImageEntry => object(
+            Kind::ImageEntry => input_object(
                 &["name", "data"],
                 json!({
                     "name": {"type": "string", "minLength": 1, "maxLength": 255, "description": "File name; the extension is replaced by the detected format."},
@@ -2007,7 +2175,7 @@ impl Kind {
                 "type": "array",
                 "minItems": 1,
                 "maxItems": 20,
-                "items": object(
+                "items": input_object(
                     &["title", "acceptance_criteria"],
                     json!({
                         "title": {"type": "string", "minLength": 1, "maxLength": 200},
@@ -2219,7 +2387,7 @@ struct Tool {
     run: fn(&Server, &Map<String, Value>) -> Result<Value, ToolError>,
 }
 
-const TOOLS: [Tool; 16] = [
+const TOOLS: [Tool; 17] = [
     Tool {
         name: "story_config",
         hints: READ,
@@ -2453,6 +2621,32 @@ const TOOLS: [Tool; 16] = [
         required: &["id", "expected_sha256", "note"],
         output: write_schema,
         run: story_note,
+    },
+    Tool {
+        name: "story_edit_criteria",
+        hints: Hints {
+            read_only: false,
+            destructive: true,
+            idempotent: false,
+            open_world: false,
+        },
+        description: "Replace the acceptance criteria of a story that is not done, split or archived, given the SHA-256 from story_show. Each criterion is one Given/When/Then line; each starts unticked. Only the Acceptance Criteria section and one appended changelog line change. A hosted write proposes a reviewed pull request; main and the tracker change only when a person merges it.",
+        fields: &[
+            REPOSITORY,
+            ID,
+            EXPECTED,
+            Field {
+                name: "acceptance_criteria",
+                kind: Kind::List(&Kind::NonEmpty(2000), 20),
+            },
+            Field {
+                name: "note",
+                kind: Kind::Text(500),
+            },
+        ],
+        required: &["id", "expected_sha256", "acceptance_criteria"],
+        output: write_schema,
+        run: story_edit_criteria,
     },
     Tool {
         name: "story_create",
@@ -2772,8 +2966,17 @@ impl Tool {
     }
 }
 
+/// An argument object: a client may send only the listed fields.
+fn input_object(required: &[&str], properties: Value) -> Value {
+    let mut schema = object(required, properties);
+    schema["additionalProperties"] = json!(false);
+    schema
+}
+
+/// A result object. It stays open to fields it does not list, so a client that loaded this
+/// schema before a deploy added a field keeps accepting results (ST-148).
 fn object(required: &[&str], properties: Value) -> Value {
-    json!({"type": "object", "additionalProperties": false, "required": required, "properties": properties})
+    json!({"type": "object", "required": required, "properties": properties})
 }
 
 fn with_redactions(mut schema: Value) -> Value {
@@ -3031,7 +3234,6 @@ fn comments_schema() -> Value {
     let text = json!({"type": "string"});
     let resolved = json!({
         "type": ["object", "null"],
-        "additionalProperties": false,
         "required": ["by", "at", "note"],
         "properties": {"by": text, "at": text, "note": text},
     });

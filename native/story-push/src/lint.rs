@@ -212,7 +212,7 @@ fn finite(v: &Js) -> Option<f64> {
     }
 }
 
-fn is_spike(s: &Js) -> bool {
+pub(crate) fn is_spike(s: &Js) -> bool {
     is_str(s.get("type"), "spike")
 }
 
@@ -522,6 +522,32 @@ fn independent_deps(s: &Js, ctx: &Context) -> Found {
             .filter_map(|id| absent(id, s, stories, ctx, "Relates to", false)),
     );
     Ok(found)
+}
+
+/// The ids a story links (depends_on, relates_to) and the ids its text names outside the
+/// changelog (ST-226: what a lint of it can need from other repositories).
+pub(crate) fn named_ids(s: &Js) -> (Vec<&str>, Vec<&str>) {
+    let mut mentioned = Vec::new();
+    for (name, content) in s.get("sections").props() {
+        let Js::Str(text) = content else { continue };
+        if name == "Changelog" {
+            continue;
+        }
+        for found in STORY_ID.find_iter(text) {
+            if !mentioned.contains(&found.as_str()) {
+                mentioned.push(found.as_str());
+            }
+        }
+    }
+    (links(s), mentioned)
+}
+
+/// The story ids that `text` names, in order.
+pub(crate) fn ids_in(text: &str) -> Vec<&str> {
+    STORY_ID
+        .find_iter(text)
+        .map(|found| found.as_str())
+        .collect()
 }
 
 /// Every id the story links, once each, in `depends_on` then `relates_to` order.

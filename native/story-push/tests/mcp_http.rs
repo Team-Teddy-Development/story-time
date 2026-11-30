@@ -738,3 +738,84 @@ fn a_client_whose_only_scope_is_read_lists_and_calls_the_agile_tools() {
     assert_eq!(velocity["isError"], false, "{velocity}");
     assert_eq!(velocity["structuredContent"]["metric"], "velocity");
 }
+
+/// ST-144: each request starts when it arrives. `tiny_http` serves each connection on a task of
+/// its own thread pool, and a connection that stays open keeps its thread. Its pool lost a
+/// wakeup when two connections arrived together (a woken worker still counted as idle), so the
+/// second connection waited in the queue until some other connection closed.
+mod bursts {
+    use super::*;
+    use std::io::Read;
+    use std::net::TcpStream;
+    use std::sync::Barrier;
+
+    const IDLE: usize = 3;
+    const BURSTS: usize = 200;
+    const PER_BURST: usize = 5;
+    const LIMIT: Duration = Duration::from_secs(2);
+
+    fn address(http: &Http) -> String {
+        http.url.trim_start_matches("http://").to_owned()
+    }
+
+    /// Sends one keep-alive GET and reads its whole answer; returns the open stream.
+    fn get(address: &str) -> Result<TcpStream, String> {
+        let mut stream = TcpStream::connect(address).map_err(|e| e.to_string())?;
+        stream
+            .set_read_timeout(Some(LIMIT + Duration::from_secs(1)))
+            .unwrap();
+        stream
+            .write_all(b"GET /healthz HTTP/1.1\r\nHost: test\r\nConnection: keep-alive\r\n\r\n")
+            .map_err(|e| e.to_string())?;
+        let mut answer = Vec::new();
+        let mut byte = [0u8; 1];
+        while !answer.ends_with(b"\r\n\r\nok") {
+            match stream.read(&mut byte) {
+                Ok(1) => answer.push(byte[0]),
+                Ok(_) => return Err("closed before the answer".into()),
+                Err(e) => return Err(format!("no answer: {e}")),
+            }
+        }
+        Ok(stream)
+    }
+
+    #[test]
+    fn every_request_of_a_burst_of_new_connections_is_answered_while_others_idle() {
+        let fixture = Fixture::new();
+        let http = fixture.http();
+        let address = address(&http);
+        // Idle keep-alive connections: each holds a pool thread that waits for its next request.
+        let idle: Vec<TcpStream> = (0..IDLE).map(|_| get(&address).unwrap()).collect();
+
+        let mut slow = Vec::new();
+        for burst in 0..BURSTS {
+            let start = Arc::new(Barrier::new(PER_BURST));
+            let handles: Vec<_> = (0..PER_BURST)
+                .map(|_| {
+                    let (start, address) = (start.clone(), address.clone());
+                    std::thread::spawn(move || {
+                        start.wait();
+                        let began = Instant::now();
+                        let stream = get(&address);
+                        (began.elapsed(), stream)
+                    })
+                })
+                .collect();
+            // Every connection of the burst stays open until the whole burst is answered.
+            let results: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+            for (took, stream) in &results {
+                if *took >= LIMIT || stream.is_err() {
+                    slow.push(format!(
+                        "burst {burst}: {took:?} {:?}",
+                        stream.as_ref().err()
+                    ));
+                }
+            }
+            if !slow.is_empty() {
+                break;
+            }
+        }
+        drop(idle);
+        assert!(slow.is_empty(), "requests waited:\n{}", slow.join("\n"));
+    }
+}

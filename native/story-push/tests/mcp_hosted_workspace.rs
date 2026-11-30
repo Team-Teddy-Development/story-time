@@ -567,10 +567,81 @@ fn a_repository_that_cannot_be_reached_is_unavailable_and_the_rest_keep_working(
     assert_eq!(probe("http://127.0.0.1:1/readyz".into()), Some(1));
     assert_eq!(probe("file:///etc/hostname".into()), Some(2));
 
-    // A lint that needs every repository says which one it could not read.
-    let lint = server.call("story_lint", json!({"repository": "web"}));
-    assert_eq!(lint["error"]["code"], "repository_unavailable", "{lint}");
-    assert_eq!(lint["error"]["details"]["repository"], "gone");
+    // ST-226 (#374): no web story names a story of `gone`, so a lint of web does not need it.
+    let lint = server.ok("story_lint", json!({"repository": "web"}));
+    let ids: Vec<&Value> = lint["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| &r["id"])
+        .collect();
+    assert_eq!(ids, [&json!("VE-046"), &json!("XX-001")], "{lint}");
+}
+
+/// ST-226 (#374): an unavailable repository blocks only what needs it. A story that links or
+/// names a story of it, or links an id that no available repository can account for, still
+/// fails with the error of that repository; it is never read as empty.
+#[test]
+fn only_a_story_that_needs_an_unavailable_repository_fails_with_its_error() {
+    let fixture = Fixture::new();
+    for (id, links, text) in [
+        ("VE-050", "depends_on: [GX-001]\n", ""),
+        ("VE-051", "relates_to: [GX-002]\n", ""),
+        (
+            "VE-052",
+            "depends_on: []\n",
+            "\n## Notes\nWaits on GX-003 in the gone repository.\n",
+        ),
+        ("VE-053", "depends_on: [ZZ-001]\n", ""),
+        (
+            "VE-054",
+            "depends_on: [VC-109]\n",
+            "\n## Notes\nSee HTTP-2 for the protocol.\n",
+        ),
+    ] {
+        fixture.write(
+            "web",
+            &format!("backlog/{id}.md"),
+            &(story(id, "Linked page", links) + text),
+        );
+    }
+    fixture.commit("web", "links");
+    let gone = format!(
+        "\n[[repo]]\nkey = \"gone\"\nclone = \"file://{}/up/gone\"\nforge = \"github\"\nprefixes = [\"GX\"]\n",
+        fixture.base.display()
+    );
+    let server = fixture.serve(&fixture.registry(&gone), &[]);
+    let lint = |id: &str| server.call("story_lint", json!({"repository": "web", "ids": [id]}));
+
+    for id in ["VE-050", "VE-051", "VE-052", "VE-053"] {
+        let result = lint(id);
+        assert_eq!(
+            result["error"]["code"], "repository_unavailable",
+            "{id}: {result}"
+        );
+        assert_eq!(
+            result["error"]["details"]["repository"], "gone",
+            "{id}: {result}"
+        );
+        assert_eq!(result["error"]["retryable"], true, "{id}");
+    }
+    for id in ["VE-046", "VE-054"] {
+        let result = lint(id);
+        assert!(result.get("error").is_none(), "{id}: {result}");
+        assert_eq!(result["results"][0]["id"], id, "{result}");
+    }
+    // The same story, with `gone` not registered at all, gets the same findings. The servers
+    // share the fixture's data directory, so the first stops before the second starts.
+    let with_gone = lint("VE-054")["results"].clone();
+    drop(server);
+    let without = fixture.serve(&fixture.registry(""), &[]);
+    assert_eq!(
+        without.ok(
+            "story_lint",
+            json!({"repository": "web", "ids": ["VE-054"]})
+        )["results"],
+        with_gone
+    );
 }
 
 /// ST-147: a `git` that fails the first `fails` fetches as a resolver failure does, and counts
@@ -2537,4 +2608,52 @@ fn a_refused_gitea_token_gives_forge_unavailable_and_no_output_shows_the_token()
             "{text}"
         );
     }
+}
+
+/// What a schema-validating MCP client does with an unknown field: refuse it only where the
+/// schema it loaded says `additionalProperties: false` (JSON Schema leaves extras allowed
+/// otherwise). Returns the pointer of the first refused field.
+fn refused_extra(schema: &Value, value: &Value, at: &str) -> Option<String> {
+    match value {
+        Value::Object(fields) => fields.iter().find_map(|(key, item)| {
+            let pointer = format!("{at}/{key}");
+            match schema["properties"].get(key) {
+                Some(sub) => refused_extra(sub, item, &pointer),
+                None if schema["additionalProperties"] == Value::Bool(false) => Some(pointer),
+                None => None,
+            }
+        }),
+        Value::Array(items) => items
+            .iter()
+            .enumerate()
+            .find_map(|(i, item)| refused_extra(&schema["items"], item, &format!("{at}/{i}"))),
+        _ => None,
+    }
+}
+
+/// ST-148: a session that loaded the `story_repos` schema before a deploy added a field keeps
+/// accepting the newer entries. The old schema is today's minus `org` (added by ST-141).
+#[test]
+fn a_story_repos_schema_from_before_a_new_field_accepts_entries_that_carry_it() {
+    let fixture = Fixture::new();
+    let server = fixture.serve(&fixture.registry(""), &[]);
+    let mut old = server
+        .tools(READER)
+        .into_iter()
+        .find(|tool| tool["name"] == "story_repos")
+        .expect("story_repos is listed")["outputSchema"]
+        .clone();
+    let entry = &mut old["properties"]["repositories"]["items"];
+    entry["properties"].as_object_mut().unwrap().remove("org");
+    entry["required"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|name| name != "org");
+
+    let repos = server.ok("story_repos", json!({}));
+    assert!(
+        repos["repositories"][0].get("org").is_some(),
+        "the newer server sends org: {repos}"
+    );
+    assert_eq!(refused_extra(&old, &repos, ""), None, "{old:#}");
 }

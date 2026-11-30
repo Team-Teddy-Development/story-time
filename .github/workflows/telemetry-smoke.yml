@@ -11,7 +11,7 @@ jobs:
       AUDIENCE: https://xanthos.teamteddy.net
       LOGS_URL: https://xanthos.teamteddy.net/v1/logs
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --release --locked --manifest-path native/story-push/Cargo.toml
       - name: Run story commands with log export

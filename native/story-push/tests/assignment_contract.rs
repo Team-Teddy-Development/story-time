@@ -962,3 +962,174 @@ fn malformed_ledger_fails_closed_and_preserves_bytes_and_artifacts() {
     }
     assert_eq!(fs::read_to_string(r.0.join("work.txt")).unwrap(), "partial");
 }
+
+// ST-173: a status read that waits on a backlog file must not hold the assignment lock, and a
+// scan that cannot be verified reports ownership as unavailable instead of free capacity.
+mod blocked_status {
+    use super::*;
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::process::{Child, Stdio};
+    use std::time::{Duration, Instant};
+
+    /// Linux `O_NONBLOCK`: opening a FIFO for writing fails until a reader has it open.
+    const O_NONBLOCK: i32 = 0o4000;
+
+    fn mkfifo(path: &Path) {
+        assert!(Command::new("mkfifo").arg(path).status().unwrap().success());
+    }
+
+    fn spawn(r: &Repo, args: &[&str], timeout_ms: u64) -> Child {
+        Command::new(env!("CARGO_BIN_EXE_story"))
+            .arg("assignment")
+            .args(args)
+            .current_dir(&r.0)
+            .env("STORY_OTLP_ENDPOINT", "")
+            .env("STORY_ASSIGNMENT_STATUS_TIMEOUT_MS", timeout_ms.to_string())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    }
+
+    /// Waits until a reader holds the FIFO open, then returns the writer end. The reader is
+    /// now inside its read of that backlog file, so the wait is deterministic, not a sleep.
+    fn writer_once_read(fifo: &Path) -> fs::File {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            match fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(O_NONBLOCK)
+                .open(fifo)
+            {
+                Ok(file) => return file,
+                Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+                Err(e) => panic!("status never opened {}: {e}", fifo.display()),
+            }
+        }
+    }
+
+    fn finish(child: Child, limit: Duration) -> Output {
+        let mut child = child;
+        let deadline = Instant::now() + limit;
+        while child.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < deadline, "status did not finish");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        child.wait_with_output().unwrap()
+    }
+
+    const LEGACY: &[u8] = b"---\nid: ST-003\nstatus: in-progress\n---\n";
+
+    #[test]
+    fn a_blocked_status_read_lets_another_operation_take_the_lock_and_then_agrees_with_an_unblocked_read(
+    ) {
+        let r = Repo::new();
+        r.next("existing");
+        let fifo = r.0.join("backlog/ST-003.md");
+        mkfifo(&fifo);
+        let ledger_before = fs::read(ledger_path(&r)).unwrap();
+        let status = spawn(&r, &["status"], 60_000);
+        let mut body = writer_once_read(&fifo);
+
+        // The status read now waits on ST-003. Every other assignment operation takes the same
+        // exclusive lock first, so the lock must be free while that read waits.
+        let lock = fs::File::open(r.0.join(".git/story-assignment/lock")).unwrap();
+        lock.try_lock()
+            .expect("a blocked status read must not hold the assignment lock");
+        drop(lock);
+
+        body.write_all(LEGACY).unwrap();
+        drop(body);
+        let blocked = success(finish(status, Duration::from_secs(10)));
+
+        fs::remove_file(&fifo).unwrap();
+        fs::write(&fifo, LEGACY).unwrap();
+        let unblocked = success(r.call(&["status"]));
+        for key in [
+            "reason",
+            "owners",
+            "reserved_wip",
+            "legacy_in_progress",
+            "verification",
+        ] {
+            assert_eq!(blocked[key], unblocked[key], "{key}");
+        }
+        assert_eq!(blocked["verification"], "verified");
+        assert_eq!(blocked["legacy_in_progress"], json!(["ST-003"]));
+        assert_eq!(blocked["reserved_wip"], 1);
+        assert_eq!(fs::read(ledger_path(&r)).unwrap(), ledger_before);
+    }
+
+    #[test]
+    fn a_scan_that_cannot_complete_reports_verification_unavailable_without_changes() {
+        let r = Repo::new();
+        r.next("existing");
+        let ledger_before = fs::read(ledger_path(&r)).unwrap();
+        let fifo = r.0.join("backlog/ST-003.md");
+        mkfifo(&fifo);
+        let status = spawn(&r, &["status"], 300);
+        let held = writer_once_read(&fifo); // never written: the scan cannot complete
+        let out = finish(status, Duration::from_secs(10));
+        drop(held);
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(v["reason"], "verification_unavailable");
+        assert_eq!(v["verification"], "unavailable");
+        assert_eq!(
+            v["legacy_in_progress"],
+            Value::Null,
+            "no list is presented as verified"
+        );
+        assert_eq!(v["reserved_wip"], 1);
+        assert!(
+            v["next_action"]
+                .as_str()
+                .unwrap()
+                .contains("not free capacity"),
+            "{v}"
+        );
+        assert_eq!(fs::read(ledger_path(&r)).unwrap(), ledger_before);
+        assert!(r.0.join("backlog/ST-001.md").exists());
+    }
+
+    #[test]
+    fn a_ledger_change_during_the_scan_reports_verification_unavailable() {
+        let r = Repo::new();
+        r.next("existing");
+        let fifo = r.0.join("backlog/ST-003.md");
+        mkfifo(&fifo);
+        let status = spawn(&r, &["status"], 60_000);
+        let mut body = writer_once_read(&fifo);
+        // Another operation releases the claim meanwhile (as `release --token` writes it).
+        let mut changed = ledger(&r);
+        assert_eq!(changed["claims"].as_array().unwrap().len(), 1);
+        changed["claims"] = json!([]);
+        write_ledger(&r, &changed);
+        let ledger_after_release = fs::read(ledger_path(&r)).unwrap();
+        body.write_all(LEGACY).unwrap();
+        drop(body);
+        let out = finish(status, Duration::from_secs(10));
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(v["reason"], "verification_unavailable");
+        assert_eq!(v["verification"], "unavailable");
+        assert_eq!(fs::read(ledger_path(&r)).unwrap(), ledger_after_release);
+    }
+
+    #[test]
+    fn a_backlog_change_during_the_scan_reports_verification_unavailable() {
+        let r = Repo::new();
+        r.next("existing");
+        let fifo = r.0.join("backlog/ST-003.md");
+        mkfifo(&fifo);
+        let status = spawn(&r, &["status"], 60_000);
+        let mut body = writer_once_read(&fifo);
+        r.story("ST-004", "in-progress", 1, "[]");
+        body.write_all(LEGACY).unwrap();
+        drop(body);
+        let out = finish(status, Duration::from_secs(10));
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(v["reason"], "verification_unavailable", "{v}");
+    }
+}
