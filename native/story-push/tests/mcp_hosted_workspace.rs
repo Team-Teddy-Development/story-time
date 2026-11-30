@@ -630,14 +630,17 @@ fn only_a_story_that_needs_an_unavailable_repository_fails_with_its_error() {
         assert!(result.get("error").is_none(), "{id}: {result}");
         assert_eq!(result["results"][0]["id"], id, "{result}");
     }
-    // The same story, with `gone` not registered at all, gets the same findings.
+    // The same story, with `gone` not registered at all, gets the same findings. The servers
+    // share the fixture's data directory, so the first stops before the second starts.
+    let with_gone = lint("VE-054")["results"].clone();
+    drop(server);
     let without = fixture.serve(&fixture.registry(""), &[]);
     assert_eq!(
         without.ok(
             "story_lint",
             json!({"repository": "web", "ids": ["VE-054"]})
         )["results"],
-        lint("VE-054")["results"]
+        with_gone
     );
 }
 
