@@ -26,9 +26,8 @@ local `story` CLI:
 - An edit does not change your checkout. The server commits it to the branch
   `story-time/<ID>` of that repository and opens a pull request. The result
   gives `pr_url`. After that, `story_show` gives the edit under `proposed`.
-- Give `story_update`, `story_note` and `story_edit_criteria` the `sha256` that `story_show` returned.
+- Give `story_update`, `story_note` and `story_edit_criteria` the `sha256` that `story_show` returned. On `conflict`, read the story again and repeat the edit.
 - To change a story's criteria through hosted Story Time, use `story_edit_criteria` with one Given/When/Then line per criterion. It replaces only the Acceptance Criteria section and appends one changelog line, and refuses a story that is done, split or archived. On a registry server it proposes the change as a pull request, like the other writes.
-  On `conflict`, read the story again and repeat the edit.
 
 Use the local `story` CLI in these cases:
 
