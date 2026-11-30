@@ -69,7 +69,12 @@ fn rollback_and_concurrent_write_contracts() {
             dir: dir.clone(),
         };
         let plan = plans(&ctx, &Flags::parse(&["--all".to_owned()]).unwrap()).unwrap();
-        let result = execute(&plan, &mut fake, "2026-11-11");
+        let result = execute(
+            &plan,
+            &mut fake,
+            "2026-11-11",
+            &crate::fingerprint::Fingerprint::new(&ctx.config),
+        );
         let error = result.unwrap_err();
         assert!(error.contains("Push failed"));
         let pending = |i: usize| {

@@ -512,3 +512,56 @@ fn all_mirrors_a_card_that_no_range_changed() {
     assert_eq!(count(&r.calls(), "run list"), 0);
     let _ = Path::new("unused");
 }
+
+impl Repo {
+    /// Rewrites a card's push bookkeeping only: a new hash, a changelog line, a new date.
+    fn bookkeeping_only(&self, id: &str) {
+        let path = self.0.join(format!("backlog/{id}.md"));
+        let text = fs::read_to_string(&path).unwrap().replace(
+            "type: story\n",
+            "type: story\nupdated: 2026-11-30\ntracker_hash: 0123abcd\nremote_url: \"https://github.com/acme/shop/issues/12\"\n",
+        ) + "\n## Changelog\n- 2026-11-30 updated tracker item 12\n";
+        fs::write(&path, text).unwrap();
+    }
+}
+
+#[test]
+fn bookkeeping_only_changes_make_no_issue_update_in_a_range() {
+    let r = Repo::github();
+    r.card("ST-001", "ready", Some(12));
+    r.card("ST-002", "ready", Some(13));
+    let base = r.commit("base");
+    r.bookkeeping_only("ST-001");
+    r.card("ST-002", "in-progress", Some(13));
+    r.commit("backfill push");
+    r.last_success(&base);
+    r.issue(12, "OPEN");
+    r.issue(13, "OPEN");
+    let o = r.sync(&["--json"]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", out(&o), err(&o));
+    let rep = report(&o);
+    assert_eq!(rep["updated"], serde_json::json!(["ST-002"]), "{rep}");
+    assert!(
+        rep["skipped"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!({"id": "ST-001", "reason": "unchanged"})),
+        "{rep}"
+    );
+    let calls = r.calls();
+    assert_eq!(count(&calls, "issue edit 12 "), 0, "{calls}");
+    assert_eq!(count(&calls, "issue view 12 "), 0, "{calls}");
+    assert_eq!(count(&calls, "issue edit 13 "), 1, "{calls}");
+}
+
+#[test]
+fn bookkeeping_only_cards_are_still_mirrored_by_all() {
+    let r = Repo::github();
+    r.card("ST-001", "ready", Some(12));
+    r.commit("base");
+    r.bookkeeping_only("ST-001");
+    r.commit("backfill push");
+    r.issue(12, "OPEN");
+    let rep = report(&r.sync(&["--all", "--json"]));
+    assert_eq!(rep["updated"], serde_json::json!(["ST-001"]), "{rep}");
+}

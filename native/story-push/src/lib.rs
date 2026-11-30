@@ -7,6 +7,7 @@ mod check_pr;
 pub mod config;
 pub mod estimates;
 pub mod export;
+mod fingerprint;
 pub mod forecast;
 pub mod gateway;
 mod github_fields;
@@ -389,7 +390,12 @@ fn unchanged(p: &Planned, expected: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-fn execute(plan: &[Planned], gateway: &mut dyn Tracker, date: &str) -> Result<Value, String> {
+fn execute(
+    plan: &[Planned],
+    gateway: &mut dyn Tracker,
+    date: &str,
+    _fingerprint: &fingerprint::Fingerprint,
+) -> Result<Value, String> {
     let mut remote_results: Vec<(&Planned, &'static str, Remote, Vec<u8>)> = Vec::new();
     let mut skipped: Vec<String> = plan
         .iter()
@@ -559,6 +565,7 @@ pub fn push(args: &[String]) -> Result<String, Failure> {
             &plan,
             &mut gateway,
             &Utc::now().format("%Y-%m-%d").to_string(),
+            &fingerprint::Fingerprint::new(&ctx.config),
         )?
     };
     if flags.has("json") {
@@ -651,3 +658,5 @@ pub(crate) fn table(headers: &[&str], rows: Vec<Vec<String>>) -> String {
 
 #[cfg(test)]
 mod saga_tests;
+#[cfg(test)]
+mod idempotent_push_tests;
