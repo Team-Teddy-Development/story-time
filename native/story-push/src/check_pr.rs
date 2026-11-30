@@ -223,16 +223,19 @@ fn evaluate(
     if input.incident {
         return (refs, findings);
     }
-    // Rules 2 and 3 for each reference not marked (partial).
+    // Rules 2 and 3 for each reference not marked (partial). A rule 1 finding on the issue
+    // link does not hide its card's findings (ST-165: every finding is reported), but such a
+    // reference never covers a closing keyword, and its issue is not compared with the remote.
     let mut covered = BTreeSet::new();
     for ((r, card), linked) in refs.iter().zip(resolved).zip(linked) {
-        if r.partial || !linked {
+        if r.partial {
             continue;
         }
         let label = r.label();
         let card = match (card, &r.id, r.issue) {
             (Some(c), _, _) => c,
             (None, Some(_), _) => continue, // already a rule 1 failure
+            (None, None, Some(_)) if !linked => continue, // a bare issue that is not a story issue
             (None, None, Some(n)) => match cards.by_remote(n) {
                 Ok(Some(c)) => c,
                 Ok(None) => {
@@ -251,7 +254,7 @@ fn evaluate(
             },
             (None, None, None) => continue,
         };
-        let mut passed = true;
+        let mut passed = linked;
         let unticked = card.criteria.iter().filter(|done| !**done).count();
         if card.status != "done" || unticked > 0 {
             passed = false;
@@ -282,7 +285,7 @@ fn evaluate(
                         format!("{} has no remote; run story push before merge", card.id),
                     );
                 }
-                (Some(m), Some(n)) if m != n => {
+                (Some(m), Some(n)) if linked && m != n => {
                     passed = false;
                     add(
                         &mut findings,
@@ -600,6 +603,60 @@ mod tests {
                 ),
                 (3, "ST-002 (#5) does not match remote 6".into()),
                 (2, "ST-003 has no acceptance criteria".into()),
+            ]
+        );
+    }
+
+    // ST-165: a link finding on a reference no longer hides the acceptance finding of its card.
+    #[test]
+    fn a_pull_request_link_still_reports_the_acceptance_of_its_card() {
+        let cards = vec![card("ST-001", "in-progress", Some(5), &[false])];
+        assert_eq!(
+            check("Stories: ST-001 (#8)", cards),
+            vec![
+                (1, "#8: is a pull request".into()),
+                (
+                    2,
+                    "ST-001 is in-progress with 1 unticked criteria; run story-accept or mark the reference (partial)".into()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failed_issue_lookup_still_reports_the_acceptance_of_its_card() {
+        let cards = vec![card("ST-001", "in-progress", Some(5), &[false])];
+        assert_eq!(
+            check("Stories: ST-001 (#9)", cards),
+            vec![
+                (1, "#9: issue lookup failed".into()),
+                (
+                    2,
+                    "ST-001 is in-progress with 1 unticked criteria; run story-accept or mark the reference (partial)".into()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_missing_card_gets_one_finding_and_no_acceptance_finding() {
+        assert_eq!(
+            check("Stories: ST-009 (#5)", vec![]),
+            vec![(1, "ST-009: card not found".into())]
+        );
+    }
+
+    #[test]
+    fn a_reference_with_a_link_finding_never_covers_a_closing_keyword() {
+        let cards = vec![card("ST-001", "done", Some(5), &[true])];
+        assert_eq!(
+            check("Stories: ST-001 (#8)\nCloses #5", cards),
+            vec![
+                (1, "#8: is a pull request".into()),
+                (
+                    4,
+                    "#5 is not covered by a passing reference; remove the closing keyword".into()
+                ),
             ]
         );
     }
