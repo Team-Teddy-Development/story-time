@@ -1497,7 +1497,7 @@ fn story_lint(server: &Server, args: &Map<String, Value>) -> Result<Value, ToolE
 }
 
 /// Fields `story set` refuses, plus the fields only `story push` writes.
-const NOT_WRITABLE: [&str; 3] = ["remote", "remote_url", "pending_create"];
+const NOT_WRITABLE: [&str; 4] = ["remote", "remote_url", "pending_create", "tracker_hash"];
 
 fn field_error(code: &'static str, field: &str, message: String) -> ToolError {
     ToolError {
