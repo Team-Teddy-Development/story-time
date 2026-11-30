@@ -19,18 +19,18 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - id: cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.story-root/bin/story
           key: story-${{ hashFiles('native/story-push/**', 'skills/story-time/scripts/usage.txt') }}
       - if: steps.cache.outputs.cache-hit != 'true'
         run: cargo install --locked --path native/story-push --bin story --root ~/.story-root
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: story-bin
           path: ~/.story-root/bin/story
@@ -45,11 +45,11 @@ jobs:
       pull-requests: read
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: story-bin
           path: ${{ runner.temp }}/story-bin
