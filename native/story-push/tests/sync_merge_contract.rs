@@ -658,9 +658,11 @@ fn st164_a_failed_git_diff_of_a_commit_is_a_retryable_failure() {
     let rep = report(&o);
     assert_eq!(o.status.code(), Some(1), "{rep}");
     assert!(
-        rep["failed"].as_array().unwrap().iter().any(|f| f["target"]
-            == format!("commit {push}")
-            && f["kind"] == "retryable"),
+        rep["failed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["target"] == format!("commit {push}") && f["kind"] == "retryable"),
         "{rep}"
     );
 }

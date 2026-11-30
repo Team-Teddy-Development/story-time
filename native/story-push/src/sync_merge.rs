@@ -333,6 +333,8 @@ fn sync(repo: &Repo, tracker: &mut dyn MergeTracker, settings: &Settings, report
         Err(e) => return report.fail("range".into(), e),
     };
     let in_range: BTreeSet<&str> = commits.iter().map(String::as_str).collect();
+    // Commits with no pull request, each with the cards it changed.
+    let mut unpulled: Vec<(String, BTreeSet<String>)> = Vec::new();
     // Merged pull requests whose merge commit is in the range.
     let mut pulls: BTreeMap<u64, MergedPull> = BTreeMap::new();
     for sha in &commits {
@@ -349,7 +351,8 @@ fn sync(repo: &Repo, tracker: &mut dyn MergeTracker, settings: &Settings, report
                     })
                     .collect();
                 if kept.is_empty() {
-                    let changed = git(
+                    // ST-164: count the cards this commit had mirrored once mirroring is done.
+                    match git(
                         repo.root,
                         &[
                             "diff",
@@ -360,13 +363,12 @@ fn sync(repo: &Repo, tracker: &mut dyn MergeTracker, settings: &Settings, report
                             "--",
                             &repo.dir,
                         ],
-                    )
-                    .map(|out| card_ids(&out, &repo.dir, &repo.prefix).len())
-                    .unwrap_or(0);
-                    let noun = if changed == 1 { "card" } else { "cards" };
-                    report.notes.push(format!(
-                        "no pull request for {sha}; mirrored {changed} {noun}"
-                    ));
+                    ) {
+                        Ok(out) => {
+                            unpulled.push((sha.clone(), card_ids(&out, &repo.dir, &repo.prefix)))
+                        }
+                        Err(e) => report.fail(format!("commit {sha}"), e),
+                    }
                 }
                 for p in kept {
                     pulls.insert(p.number, p);
@@ -417,6 +419,13 @@ fn sync(repo: &Repo, tracker: &mut dyn MergeTracker, settings: &Settings, report
             continue;
         }
         mirror(repo, tracker, id, report);
+    }
+    for (sha, ids) in &unpulled {
+        let mirrored = ids.iter().filter(|id| report.updated.contains(id)).count();
+        let noun = if mirrored == 1 { "card" } else { "cards" };
+        report.notes.push(format!(
+            "no pull request for {sha}; mirrored {mirrored} {noun}"
+        ));
     }
     // Merge comments: one per PR on each issue it names.
     for (number, refs) in &named {
