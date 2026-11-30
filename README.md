@@ -481,6 +481,22 @@ The server refuses to start when an entry names a `forge` other than `github` an
 - A repository that the server cannot reach returns the retryable error `repository_unavailable`. The other repositories keep working, and `/readyz` stays 200.
 - `story_lint` checks links across every registered repository, and reports `links.undeclared_prefix` for a story whose prefix the registry does not declare for its repository.
 
+#### A home repository
+
+A registry can name the org's home repository: the registered repository whose `repos.toml` lists each repository of the org as a `[[repo]]` card with at least a `key`. Two optional top-level keys turn on three read-only tools:
+
+```toml
+home = "varsity-home"            # the key of a [[repo]] in this registry
+home_bundle = ".claude/home"     # optional; the folder each repository vendors from home
+```
+
+- `home_repos` lists each card's `key`, `purpose`, `owns`, `does_not_own`, `story_prefixes` and `status`, from the head of the home repository's default branch. A field a card lacks is null.
+- `home_card` takes `repository` and returns that card with every field as written, or `not_in_manifest`.
+- `home_drift` reads each repository at the head of its default branch and returns `findings`, each a `repository`, a `check` and a `message`. The checks are `repository_unreadable`, `not_registered` (a card that is not `archived` and is not in the registry), `not_in_manifest` (a registered repository of the home's org with no card), `prefix_mismatch` (registry prefixes differ from the card's `story_prefixes`), `settings_missing`, and `settings_prefix` (the story-time prefix is not on the card). With `home_bundle`, it also reads `<home_bundle>/manifest.json` in each repository but home, `{"home_commit": "<sha>", "files": {"<path>": "<sha256>"}}`, and reports `bundle_missing`, `bundle_invalid`, `bundle_file_missing`, `bundle_modified` (a vendored file no longer matches its sha256) and `pin_behind` (the home commits since `home_commit`). A manifest with no files is `bundle_invalid`. A repository the server cannot read is a `repository_unreadable` finding and is listed in `skipped`. `repositories` gives each repository's `sha`, `home_commit` and `behind`.
+- A client whose `orgs` do not include the home repository's org is refused all three tools with `repository_not_allowed`. `findings`, `skipped` and `repositories` leave out any repository of an org the client cannot use.
+
+The server refuses to start when `home` is not a registered key, or when `home_bundle` has no `home` or is not a plain relative folder.
+
 #### Gitea repositories (read, write, and comments)
 
 A `gitea` entry is read like a `github` entry. `--gitea-token-file` names a file that holds the token of a Gitea bot user, on one line. The server needs `--registry` to take it, and it refuses to start when the file is missing, empty, or holds white space inside the token. Git sends the token only to the origin of the clone, as the basic password. No tool result and no log line shows it. Without the flag, the server reads a Gitea repository with no credential, so a private repository is `unavailable`. The GitHub App flags are separate and serve only `github` entries.

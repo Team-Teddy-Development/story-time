@@ -7,7 +7,7 @@
 use super::{
     forge::{self, Rest},
     forge_auth::{self, App, Gitea},
-    registry::{branch_ok, Forge, Registry, RegistryRepo},
+    registry::{branch_ok, Forge, Home, Registry, RegistryRepo},
     retry,
 };
 use crate::Failure;
@@ -323,6 +323,26 @@ impl Workspace {
 
     pub(super) fn repos(&self) -> &[RegistryRepo] {
         &self.registry.repos
+    }
+
+    pub(super) fn home(&self) -> Option<&Home> {
+        self.registry.home.as_ref()
+    }
+
+    /// How many commits `to` has that `from` does not, in the clone of `key`. None when either
+    /// is not a full commit sha the clone holds.
+    pub(super) fn commits_between(&self, key: &str, from: &str, to: &str) -> Option<u64> {
+        let full = |sha: &str| sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit());
+        if !full(from) || !full(to) {
+            return None;
+        }
+        let repo = &self.registry.repos[self.index(key)?];
+        let range = format!("{from}..{to}");
+        self.git(repo, &["rev-list", "--count", &range, "--"], &[], None)
+            .ok()?
+            .trim()
+            .parse()
+            .ok()
     }
 
     fn bare(&self, repo: &RegistryRepo) -> PathBuf {
