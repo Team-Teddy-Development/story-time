@@ -69,7 +69,11 @@ impl TaskPool {
     pub fn spawn(&self, code: Box<dyn FnMut() + Send>) {
         let mut queue = self.sharing.todo.lock().unwrap();
 
-        if self.sharing.waiting_tasks.load(Ordering::Acquire) == 0 {
+        // story-time (ST-144): a worker that `notify_one` woke still counts as waiting until it
+        // takes the lock again, so `waiting_tasks` alone can name a worker that is already
+        // spoken for. Each queued task will take one idle worker, so queue only while the idle
+        // workers outnumber the queued tasks; both counts change only under this lock.
+        if self.sharing.waiting_tasks.load(Ordering::Acquire) <= queue.len() {
             self.add_thread(Some(code));
         } else {
             queue.push_back(code);
