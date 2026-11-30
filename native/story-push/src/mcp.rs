@@ -7,7 +7,8 @@
 //! `story_create`, which files a story through the code of `story new` under the same lock. With
 //! `--registry`, an HTTP server reads the registered repositories from bare clones that it fetches
 //! (ADR 0007). When such a server has a GitHub App, its write tools propose each change as a commit
-//! on the branch `story-time/<ID>` and one pull request (`mcp/propose.rs`).
+//! on the branch `story-time/<ID>` and one pull request (`mcp/propose.rs`). A registry that names
+//! a home repository adds the read-only home tools (`mcp/home.rs`).
 
 use crate::{
     adoption::sha,
@@ -28,6 +29,7 @@ mod comments;
 mod forge;
 mod forge_auth;
 mod graph;
+mod home;
 mod http;
 mod propose;
 mod registry;
@@ -413,6 +415,11 @@ impl Server {
                 graph::TOOLS
                     .iter()
                     .filter(move |t| self.graph.is_some() && (local || t.hints.read_only)),
+            )
+            .chain(
+                home::TOOLS
+                    .iter()
+                    .filter(move |_| self.workspace.as_ref().is_some_and(|w| w.home().is_some())),
             )
     }
 

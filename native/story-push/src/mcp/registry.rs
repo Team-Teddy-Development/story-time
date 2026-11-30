@@ -9,6 +9,15 @@ use serde_json::Value;
 pub(super) struct Registry {
     pub(super) fetch_ttl_seconds: u64,
     pub(super) repos: Vec<RegistryRepo>,
+    pub(super) home: Option<Home>,
+}
+
+/// The org's home repository: the registered repository whose `repos.toml` lists the org's
+/// repositories as `[[repo]]` cards. `bundle` is the folder, the same in each repository, that
+/// holds the files vendored from home and their `manifest.json`.
+pub(super) struct Home {
+    pub(super) key: String,
+    pub(super) bundle: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -181,11 +190,57 @@ impl Registry {
                 prefixes,
             });
         }
+        let home = home(&document, &repos)?;
         Ok(Self {
             fetch_ttl_seconds,
             repos,
+            home,
         })
     }
+}
+
+/// The `home` and `home_bundle` keys. `home` names a registered repository; `home_bundle` is a
+/// plain relative folder and needs `home`.
+fn home(document: &Value, repos: &[RegistryRepo]) -> Result<Option<Home>, String> {
+    let bundle = match document.get("home_bundle") {
+        None => None,
+        Some(value) => Some(
+            value
+                .as_str()
+                .filter(|path| plain_path(path))
+                .ok_or("home_bundle must be a relative folder such as \".claude/home\"")?
+                .to_owned(),
+        ),
+    };
+    let Some(value) = document.get("home") else {
+        return match bundle {
+            Some(_) => Err("home_bundle needs home".into()),
+            None => Ok(None),
+        };
+    };
+    let key = value
+        .as_str()
+        .filter(|key| repos.iter().any(|repo| repo.key == *key))
+        .ok_or("home must be the key of a [[repo]] in this registry")?;
+    Ok(Some(Home {
+        key: key.to_owned(),
+        bundle,
+    }))
+}
+
+/// A relative path of plain steps: no empty, `.`, `..`, or option-like step.
+pub(super) fn plain_path(path: &str) -> bool {
+    !path.is_empty()
+        && path.len() <= 200
+        && path.split('/').all(|step| {
+            !step.is_empty()
+                && step != "."
+                && step != ".."
+                && !step.starts_with('-')
+                && step
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        })
 }
 
 /// Whether `clone` is an `http` URL whose host is not loopback.
@@ -278,6 +333,27 @@ mod tests {
             refused(&bad)
         );
         assert!(refused(&TWO.replace("org = \"varsity\"", "org = 7")).contains("the registry: org"));
+    }
+
+    #[test]
+    fn home_names_a_registered_repository_and_home_bundle_needs_it() {
+        assert!(Registry::parse(TWO).unwrap().home.is_none());
+        let home = Registry::parse(&format!(
+            "home = \"web\"\nhome_bundle = \".claude/home\"\n{TWO}"
+        ))
+        .unwrap()
+        .home
+        .unwrap();
+        assert_eq!(
+            (home.key.as_str(), home.bundle.as_deref()),
+            ("web", Some(".claude/home"))
+        );
+        assert!(refused(&format!("home = \"nope\"\n{TWO}")).contains("home must be the key"));
+        assert!(refused(&format!("home_bundle = \"b\"\n{TWO}")).contains("home_bundle needs home"));
+        assert!(
+            refused(&format!("home = \"web\"\nhome_bundle = \"../x\"\n{TWO}"))
+                .contains("home_bundle must be")
+        );
     }
 
     fn refused(text: &str) -> String {
