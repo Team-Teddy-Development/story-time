@@ -2,7 +2,11 @@
 //! and its closing keywords (ST-152). Design: `docs/designs/merge-sync-design.md`.
 
 use crate::stories_line::{self, Reference};
-use crate::{config, gateway::Cli, lenient_story, story, Failure};
+use crate::{
+    config,
+    gateway::{Cli, Gateway},
+    lenient_story, story, Failure,
+};
 use serde_json::{json, Value};
 use std::{collections::BTreeSet, fs, path::Path};
 
@@ -20,7 +24,7 @@ pub(crate) trait IssueSource {
     fn kind(&mut self, n: u64) -> Result<IssueKind, String>;
 }
 
-/// Looks up issues in `REPO` with `gh`, whatever the `tracker` setting is.
+/// Looks up issues in `REPO` with `gh`, for every tracker but Gitea.
 struct GhIssues {
     cli: Cli,
     repo: Option<String>,
@@ -38,13 +42,37 @@ impl IssueSource for GhIssues {
             None,
         )?;
         let names: Vec<&str> = out.lines().map(str::trim).collect();
-        Ok(if names.contains(&"PULL_REQUEST") {
-            IssueKind::PullRequest
-        } else if names.iter().any(|n| STORY_LABELS.contains(n)) {
-            IssueKind::Story
-        } else {
-            IssueKind::Other
-        })
+        Ok(classify(names.contains(&"PULL_REQUEST"), &names))
+    }
+}
+
+/// Looks up issues of a `tracker: gitea` repository through its API (ST-161). Gitea Actions has
+/// no `gh`. A gateway that cannot be built (no token) makes every lookup fail, as an
+/// unauthenticated `gh` does.
+struct GiteaIssues {
+    gateway: Result<Gateway, String>,
+}
+impl IssueSource for GiteaIssues {
+    fn kind(&mut self, n: u64) -> Result<IssueKind, String> {
+        let gateway = self.gateway.as_ref().map_err(Clone::clone)?;
+        let issue = gateway.gitea_issue(n)?;
+        let names: Vec<&str> = issue["labels"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|label| label["name"].as_str())
+            .collect();
+        Ok(classify(issue["pull_request"].is_object(), &names))
+    }
+}
+
+fn classify(pull_request: bool, labels: &[&str]) -> IssueKind {
+    if pull_request {
+        IssueKind::PullRequest
+    } else if labels.iter().any(|n| STORY_LABELS.contains(n)) {
+        IssueKind::Story
+    } else {
+        IssueKind::Other
     }
 }
 
@@ -427,11 +455,17 @@ pub(crate) fn run(args: &[String]) -> Result<(String, u8), Failure> {
         dir: &ctx.dir,
         all: None,
     };
-    let mut issues = GhIssues {
-        cli: Cli::gh(&ctx.root),
-        repo,
+    let mut issues: Box<dyn IssueSource> = if ctx.config["tracker"] == "gitea" {
+        Box::new(GiteaIssues {
+            gateway: Gateway::new(&ctx.config, &ctx.root),
+        })
+    } else {
+        Box::new(GhIssues {
+            cli: Cli::gh(&ctx.root),
+            repo,
+        })
     };
-    let (refs, findings) = evaluate(&input, &mut cards, &mut issues);
+    let (refs, findings) = evaluate(&input, &mut cards, issues.as_mut());
 
     let failing = |f: &Finding| f.rule == 1 || mode == Mode::Fail;
     for f in &findings {
