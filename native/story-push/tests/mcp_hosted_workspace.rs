@@ -2538,3 +2538,51 @@ fn a_refused_gitea_token_gives_forge_unavailable_and_no_output_shows_the_token()
         );
     }
 }
+
+/// What a schema-validating MCP client does with an unknown field: refuse it only where the
+/// schema it loaded says `additionalProperties: false` (JSON Schema leaves extras allowed
+/// otherwise). Returns the pointer of the first refused field.
+fn refused_extra(schema: &Value, value: &Value, at: &str) -> Option<String> {
+    match value {
+        Value::Object(fields) => fields.iter().find_map(|(key, item)| {
+            let pointer = format!("{at}/{key}");
+            match schema["properties"].get(key) {
+                Some(sub) => refused_extra(sub, item, &pointer),
+                None if schema["additionalProperties"] == Value::Bool(false) => Some(pointer),
+                None => None,
+            }
+        }),
+        Value::Array(items) => items
+            .iter()
+            .enumerate()
+            .find_map(|(i, item)| refused_extra(&schema["items"], item, &format!("{at}/{i}"))),
+        _ => None,
+    }
+}
+
+/// ST-148: a session that loaded the `story_repos` schema before a deploy added a field keeps
+/// accepting the newer entries. The old schema is today's minus `org` (added by ST-141).
+#[test]
+fn a_story_repos_schema_from_before_a_new_field_accepts_entries_that_carry_it() {
+    let fixture = Fixture::new();
+    let server = fixture.serve(&fixture.registry(""), &[]);
+    let mut old = server
+        .tools(READER)
+        .into_iter()
+        .find(|tool| tool["name"] == "story_repos")
+        .expect("story_repos is listed")["outputSchema"]
+        .clone();
+    let entry = &mut old["properties"]["repositories"]["items"];
+    entry["properties"].as_object_mut().unwrap().remove("org");
+    entry["required"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|name| name != "org");
+
+    let repos = server.ok("story_repos", json!({}));
+    assert!(
+        repos["repositories"][0].get("org").is_some(),
+        "the newer server sends org: {repos}"
+    );
+    assert_eq!(refused_extra(&old, &repos, ""), None, "{old:#}");
+}

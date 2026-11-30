@@ -106,7 +106,6 @@ pub(super) fn proposed_schema() -> Value {
     let text = json!({"type": "string"});
     json!({
         "type": ["object", "null"],
-        "additionalProperties": false,
         "required": ["ref", "content_sha256", "pr_url"],
         "properties": {"ref": text, "content_sha256": text, "pr_url": text},
     })

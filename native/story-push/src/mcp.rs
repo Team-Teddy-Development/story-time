@@ -34,6 +34,8 @@ mod http;
 mod propose;
 mod registry;
 mod retry;
+#[cfg(test)]
+mod schema_tests;
 mod workspace;
 use caller::{Caller, Scope};
 use workspace::{Refusal, Workspace};
@@ -1965,7 +1967,7 @@ impl Kind {
             Kind::Sha256 => json!({"type": "string", "pattern": "^[0-9a-f]{64}$"}),
             Kind::EvidenceEntries => json!({
                 "type": "array", "minItems": 1, "maxItems": 100,
-                "items": object(&["criterion", "evidence"], json!({
+                "items": input_object(&["criterion", "evidence"], json!({
                     "criterion": {"type": "integer", "minimum": 1, "maximum": 100},
                     "evidence": {"type": "string", "minLength": 1, "maxLength": 2000}
                 }))
@@ -1983,7 +1985,7 @@ impl Kind {
                 "type": "array",
                 "minItems": 1,
                 "maxItems": 10,
-                "items": object(
+                "items": input_object(
                     &["epic", "feature", "feature_description", "stories"],
                     json!({
                         "epic": {"type": "string", "minLength": 1, "maxLength": 50},
@@ -1994,7 +1996,7 @@ impl Kind {
                     })
                 )
             }),
-            Kind::ImageEntry => object(
+            Kind::ImageEntry => input_object(
                 &["name", "data"],
                 json!({
                     "name": {"type": "string", "minLength": 1, "maxLength": 255, "description": "File name; the extension is replaced by the detected format."},
@@ -2007,7 +2009,7 @@ impl Kind {
                 "type": "array",
                 "minItems": 1,
                 "maxItems": 20,
-                "items": object(
+                "items": input_object(
                     &["title", "acceptance_criteria"],
                     json!({
                         "title": {"type": "string", "minLength": 1, "maxLength": 200},
@@ -2740,8 +2742,17 @@ impl Tool {
     }
 }
 
+/// An argument object: a client may send only the listed fields.
+fn input_object(required: &[&str], properties: Value) -> Value {
+    let mut schema = object(required, properties);
+    schema["additionalProperties"] = json!(false);
+    schema
+}
+
+/// A result object. It stays open to fields it does not list, so a client that loaded this
+/// schema before a deploy added a field keeps accepting results (ST-148).
 fn object(required: &[&str], properties: Value) -> Value {
-    json!({"type": "object", "additionalProperties": false, "required": required, "properties": properties})
+    json!({"type": "object", "required": required, "properties": properties})
 }
 
 fn with_redactions(mut schema: Value) -> Value {
@@ -2999,7 +3010,6 @@ fn comments_schema() -> Value {
     let text = json!({"type": "string"});
     let resolved = json!({
         "type": ["object", "null"],
-        "additionalProperties": false,
         "required": ["by", "at", "note"],
         "properties": {"by": text, "at": text, "note": text},
     });
