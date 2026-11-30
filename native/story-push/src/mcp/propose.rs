@@ -8,7 +8,7 @@
 use super::{
     accept_in, blocked,
     caller::Caller,
-    create_in, fail, io_error, note_in, refused, registry, update_in,
+    create_in, edit_criteria_in, fail, io_error, note_in, refused, registry, update_in,
     workspace::{Pushed, Workspace, Writing},
     Root, Server, ToolError,
 };
@@ -22,6 +22,7 @@ pub(super) fn handles(tool: &str) -> bool {
         tool,
         "story_update"
             | "story_note"
+            | "story_edit_criteria"
             | "story_create"
             | "story_accept"
             | "story_mark_blocked"
@@ -223,6 +224,7 @@ pub(super) fn run(
         let written = match tool {
             "story_update" => update_in(server, &repo, args),
             "story_note" => note_in(&repo, args),
+            "story_edit_criteria" => edit_criteria_in(&repo, args),
             "story_accept" => accept_in(&repo, args),
             "story_mark_blocked" => blocked::mark_in(&repo, args),
             "story_propose_unblocks" => {
@@ -260,6 +262,7 @@ pub(super) fn run(
         let subject = match tool {
             "story_update" => "update the story",
             "story_note" => "add a note",
+            "story_edit_criteria" => "edit the acceptance criteria",
             "story_accept" => "record acceptance",
             "story_mark_blocked" => "mark the story blocked",
             "story_propose_unblocks" => "propose unblock stories",

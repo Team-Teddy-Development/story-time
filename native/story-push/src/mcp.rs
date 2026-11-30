@@ -1785,6 +1785,114 @@ fn accept_in(repo: &Repo, args: &Map<String, Value>) -> Result<Value, ToolError>
     Ok(result)
 }
 
+fn story_edit_criteria(server: &Server, args: &Map<String, Value>) -> Result<Value, ToolError> {
+    let (repo, _lock) = server.lock(args)?;
+    edit_criteria_in(&repo, args)
+}
+
+/// Statuses whose criteria are history, not a plan to refine.
+const CRITERIA_CLOSED: [&str; 3] = ["done", "split", "archived"];
+
+/// `story_edit_criteria` (ST-174): the Acceptance Criteria section is replaced and one line is
+/// appended to the changelog. Every other section and every frontmatter field, `updated`
+/// included, stay as they were, so the reviewed diff shows only the criteria and the entry.
+fn edit_criteria_in(repo: &Repo, args: &Map<String, Value>) -> Result<Value, ToolError> {
+    let id = args["id"].as_str().unwrap_or_default();
+    let expected = args["expected_sha256"].as_str().unwrap_or_default();
+    let criteria = criteria_lines(&args["acceptance_criteria"])?;
+    let (current, bytes) = repo.story(id)?;
+    let before = sha(&bytes);
+    if before != expected {
+        return Err(conflict(id, expected, &before));
+    }
+    let status = current.get("status").string();
+    if CRITERIA_CLOSED.contains(&status.as_str()) {
+        return Err(ToolError {
+            code: "lifecycle_refused",
+            message: format!("{id} is {status}; its acceptance criteria are not edited."),
+            details: json!({"id": id, "status": status}),
+        });
+    }
+    if matches!(
+        current.get("sections").get("Acceptance Criteria"),
+        Js::Undefined
+    ) {
+        return Err(fail(
+            "lifecycle_refused",
+            "The story has no Acceptance Criteria section to replace.",
+        ));
+    }
+    let section = criteria
+        .iter()
+        .map(|c| format!("- [ ] {c}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut sections = current.get("sections").props().to_vec();
+    Js::set(&mut sections, "Acceptance Criteria", Js::Str(section));
+    let mut next = current.props().to_vec();
+    Js::set(&mut next, "sections", Js::Obj(sections));
+    let note = args
+        .get("note")
+        .and_then(Value::as_str)
+        .map(lenient_story::trim)
+        .filter(|n| !n.is_empty());
+    let line = match note {
+        Some(note) => format!(
+            "edited acceptance criteria ({}) \u{2014} {note}",
+            criteria.len()
+        ),
+        None => format!("edited acceptance criteria ({})", criteria.len()),
+    };
+    let date = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let mut next = lenient_story::append_changelog(&Js::Obj(next), &line, &date)
+        .props()
+        .to_vec();
+    Js::set(&mut next, "updated", current.get("updated").clone());
+    let next = Js::Obj(next);
+    let after = repo.save(&next)?;
+    Ok(repo.written(
+        "story_edit_criteria",
+        "updated",
+        &next,
+        &before,
+        &after,
+        vec!["Acceptance Criteria".into()],
+        Some(line),
+    ))
+}
+
+/// The replacement criteria: at least one, each one Given/When/Then line.
+fn criteria_lines(value: &Value) -> Result<Vec<String>, ToolError> {
+    let items = value.as_array().map(Vec::as_slice).unwrap_or_default();
+    if items.is_empty() {
+        return Err(invalid(
+            "/acceptance_criteria",
+            "Give at least one acceptance criterion.".into(),
+        ));
+    }
+    items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            let text = lenient_story::trim(item.as_str().unwrap_or_default());
+            let refuse = |why: &str| {
+                field_error(
+                    "invalid_value",
+                    &format!("acceptance_criteria/{i}"),
+                    format!("Criterion {}: {why}", i + 1),
+                )
+            };
+            if text.contains(['\n', '\r']) {
+                Err(refuse("a criterion is one line."))
+            } else if !lint::GHERKIN.is_match(text) {
+                Err(refuse("write it as Given ..., when ..., then ...."))
+            } else {
+                Ok(text.to_owned())
+            }
+        })
+        .collect()
+}
+
 fn story_note(server: &Server, args: &Map<String, Value>) -> Result<Value, ToolError> {
     let (repo, _lock) = server.lock(args)?;
     note_in(&repo, args)
@@ -2221,7 +2329,7 @@ struct Tool {
     run: fn(&Server, &Map<String, Value>) -> Result<Value, ToolError>,
 }
 
-const TOOLS: [Tool; 15] = [
+const TOOLS: [Tool; 16] = [
     Tool {
         name: "story_config",
         hints: READ,
@@ -2424,6 +2532,32 @@ const TOOLS: [Tool; 15] = [
         required: &["id", "expected_sha256", "note"],
         output: write_schema,
         run: story_note,
+    },
+    Tool {
+        name: "story_edit_criteria",
+        hints: Hints {
+            read_only: false,
+            destructive: true,
+            idempotent: false,
+            open_world: false,
+        },
+        description: "Replace the acceptance criteria of a story that is not done, split or archived, given the SHA-256 from story_show. Each criterion is one Given/When/Then line; each starts unticked. Only the Acceptance Criteria section and one appended changelog line change. A hosted write proposes a reviewed pull request; main and the tracker change only when a person merges it.",
+        fields: &[
+            REPOSITORY,
+            ID,
+            EXPECTED,
+            Field {
+                name: "acceptance_criteria",
+                kind: Kind::List(&Kind::NonEmpty(2000), 20),
+            },
+            Field {
+                name: "note",
+                kind: Kind::Text(500),
+            },
+        ],
+        required: &["id", "expected_sha256", "acceptance_criteria"],
+        output: write_schema,
+        run: story_edit_criteria,
     },
     Tool {
         name: "story_create",

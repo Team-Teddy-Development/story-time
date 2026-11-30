@@ -19,14 +19,15 @@ local `story` CLI:
 |---|---|
 | Read | `story_show`, `story_list`, `story_lint`, `story_config`, `story_velocity`, `story_burndown`, `story_forecast` |
 | Links between stories and repositories | `story_graph` |
-| Edit | `story_update`, `story_note`, `story_create` |
+| Edit | `story_update`, `story_note`, `story_edit_criteria`, `story_create` |
 | Tracker comments | `story_comments`, `story_resolve_comment` |
 
 - Name the `repository` in each call. The server serves several repositories.
 - An edit does not change your checkout. The server commits it to the branch
   `story-time/<ID>` of that repository and opens a pull request. The result
   gives `pr_url`. After that, `story_show` gives the edit under `proposed`.
-- Give `story_update` and `story_note` the `sha256` that `story_show` returned.
+- Give `story_update`, `story_note` and `story_edit_criteria` the `sha256` that `story_show` returned.
+- To change a story's criteria through hosted Story Time, use `story_edit_criteria` with one Given/When/Then line per criterion. It replaces only the Acceptance Criteria section and appends one changelog line, and refuses a story that is done, split or archived. On a registry server it proposes the change as a pull request, like the other writes.
   On `conflict`, read the story again and repeat the edit.
 
 Use the local `story` CLI in these cases:

@@ -1035,3 +1035,170 @@ fn story_create_commits_its_images_on_the_story_branch() {
         .file(&branch, &id)
         .contains(&format!("## Images\n![shot](assets/{id}/1-shot.png)\n")));
 }
+
+// ST-174: replacement acceptance criteria through hosted Story Time, as a reviewed pull request.
+mod edit_criteria {
+    use super::*;
+
+    const TOOL: &str = "story_edit_criteria";
+
+    fn refined(id: &str) -> String {
+        story(id, "Schema", "remote: 12\n").replace("status: draft", "status: refined")
+            + "\n## Notes\nKeep the CSV header.\n\n## Changelog\n- 2026-11-15 created\n- 2026-11-16 set status=refined\n"
+    }
+
+    /// Lines only in `before` and lines only in `after`, by position-insensitive comparison.
+    fn diff(before: &str, after: &str) -> (Vec<String>, Vec<String>) {
+        let removed = before
+            .lines()
+            .filter(|l| !after.lines().any(|a| a == *l))
+            .map(str::to_owned)
+            .collect();
+        let added = after
+            .lines()
+            .filter(|l| !before.lines().any(|b| b == *l))
+            .map(str::to_owned)
+            .collect();
+        (removed, added)
+    }
+
+    #[test]
+    fn valid_criteria_propose_a_diff_of_only_that_section_and_one_changelog_line() {
+        let fixture = Fixture::new();
+        fixture.write("VC-108", &refined("VC-108"));
+        let main = fixture.commit("Refine VC-108");
+        let before_text = fixture.file("main", "VC-108");
+        let server = fixture.serve();
+        let expected = server.show("VC-108")["sha256"].clone();
+        let criteria = [
+            "Given an invoice, when I export, then a CSV row is written with the invoice number.",
+            "Given no invoices, when I export, then the CSV has only its header.",
+        ];
+        let proposed = server.ok(
+            WRITER,
+            TOOL,
+            json!({"id": "VC-108", "expected_sha256": expected, "acceptance_criteria": criteria, "note": "reviewed section patch"}),
+        );
+        assert_eq!(proposed["state"], "proposed", "{proposed}");
+        assert!(text(&proposed["pr_url"]).contains("/pull/"), "{proposed}");
+        assert_eq!(fixture.head("main").as_deref(), Some(main.as_str()));
+        assert_eq!(
+            server.show("VC-108")["sha256"],
+            expected,
+            "main is unchanged"
+        );
+
+        let after_text = fixture.file("story-time/VC-108", "VC-108");
+        let (removed, added) = diff(&before_text, &after_text);
+        assert_eq!(
+            removed,
+            ["- [ ] Given an invoice, when I export, then a CSV row is written."]
+        );
+        assert_eq!(added.len(), 3, "{added:?}");
+        assert_eq!(added[0], format!("- [ ] {}", criteria[0]));
+        assert_eq!(added[1], format!("- [ ] {}", criteria[1]));
+        assert!(
+            added[2].starts_with("- ")
+                && added[2]
+                    .ends_with(" edited acceptance criteria (2) \u{2014} reviewed section patch"),
+            "{added:?}"
+        );
+        assert!(
+            // `file` trims the text that `git show` prints.
+            after_text.ends_with(added[2].as_str()),
+            "the entry is appended last"
+        );
+        assert!(
+            after_text.contains("updated: 2026-11-15\n"),
+            "metadata is kept"
+        );
+        let pulls = fixture.stub.pulls();
+        assert_eq!(pulls.len(), 1);
+        assert_eq!(pulls[0].body.lines().next(), Some("Stories: VC-108 (#12)"));
+    }
+
+    #[test]
+    fn a_stale_sha_is_a_conflict_that_changes_nothing() {
+        let fixture = Fixture::new();
+        fixture.write("VC-108", &refined("VC-108"));
+        let main = fixture.commit("Refine VC-108");
+        let server = fixture.serve();
+        let result = server.call(
+            WRITER,
+            TOOL,
+            json!({"id": "VC-108", "expected_sha256": "0".repeat(64), "acceptance_criteria": ["Given a, when b, then c."]}),
+        );
+        assert_eq!(result["error"]["code"], "conflict", "{result}");
+        assert!(fixture.stub.pulls().is_empty());
+        assert!(fixture.head("story-time/VC-108").is_none());
+        assert_eq!(fixture.head("main").as_deref(), Some(main.as_str()));
+    }
+
+    #[test]
+    fn malformed_criteria_and_closed_stories_are_refused_with_the_reason_and_change_nothing() {
+        let fixture = Fixture::new();
+        fixture.write("VC-108", &refined("VC-108"));
+        for (id, status) in [
+            ("VC-201", "done"),
+            ("VC-202", "split"),
+            ("VC-203", "archived"),
+        ] {
+            fixture.write(
+                id,
+                &refined(id).replace("status: refined", &format!("status: {status}")),
+            );
+        }
+        let main = fixture.commit("Stories");
+        let server = fixture.serve();
+        let good = json!(["Given a, when b, then c."]);
+        let sha = |id: &str| server.show(id)["sha256"].clone();
+        for (id, criteria, code, reason) in [
+            (
+                "VC-108",
+                json!([]),
+                "invalid_argument",
+                "/acceptance_criteria",
+            ),
+            (
+                "VC-108",
+                json!([""]),
+                "invalid_argument",
+                "/acceptance_criteria/0",
+            ),
+            ("VC-108", json!(["Make it work."]), "invalid_value", "Given"),
+            (
+                "VC-108",
+                json!(["Given a,\nwhen b, then c."]),
+                "invalid_value",
+                "one line",
+            ),
+            ("VC-201", good.clone(), "lifecycle_refused", "done"),
+            ("VC-202", good.clone(), "lifecycle_refused", "split"),
+            ("VC-203", good.clone(), "lifecycle_refused", "archived"),
+        ] {
+            let result = server.call(
+                WRITER,
+                TOOL,
+                json!({"id": id, "expected_sha256": sha(id), "acceptance_criteria": criteria}),
+            );
+            assert_eq!(result["error"]["code"], code, "{id} {criteria}: {result}");
+            assert!(
+                result["error"].to_string().contains(reason),
+                "{id} {criteria}: {result}"
+            );
+            assert!(fixture.stub.pulls().is_empty());
+            assert!(fixture.head(&format!("story-time/{id}")).is_none());
+            assert_eq!(fixture.head("main").as_deref(), Some(main.as_str()));
+        }
+    }
+
+    #[test]
+    fn a_reader_does_not_see_the_tool() {
+        let fixture = Fixture::new();
+        fixture.write("VC-108", &refined("VC-108"));
+        fixture.commit("Refine VC-108");
+        let server = fixture.serve();
+        let result = server.call(READER, TOOL, json!({"id": "VC-108"}));
+        assert!(result.get("error").is_some(), "{result}");
+    }
+}
