@@ -56,6 +56,62 @@ of them.
 
 ## Install
 
+### Quick install with npx
+
+One command installs the skills for Claude Code, Codex, or both. It needs
+Node 20 or later and no checkout or Rust toolchain.
+
+From GitHub, which always works and runs the default branch:
+
+```bash
+npx github:Team-Teddy-Development/story-time
+```
+
+From npm, once a release is published (see [Publishing to npm](#publishing-to-npm)):
+
+```bash
+npx story-time
+```
+
+In a terminal it asks which agents, whether to install for you (user) or for
+one repository (project), and which repository, then confirms before writing.
+Without a terminal, or for scripts and CI, pass the answers as flags:
+
+```bash
+npx story-time --agent all --yes                                # both agents, user scope
+npx story-time --agent claude --scope project --project ./app   # app/.claude/skills
+npx story-time --agent codex --dry-run                          # print the plan only
+npx story-time --agent all --force                              # update installed skills
+npx story-time --agent all --uninstall                          # remove them
+```
+
+It installs into the same folders as `story-install-skills` (table below) and
+skips the skill test suite. It refuses to replace installed story-time skills
+without `--force` (or a yes in the terminal), and it never touches other
+skills. Each skill is copied as a saga step: if one copy fails, the run removes
+what it copied and restores what it replaced. Run `npx story-time --help` for
+every flag.
+
+The skills call the native `story` CLI, which npx does not install. Install
+it with Rust:
+
+```bash
+cargo install --locked --git https://github.com/Team-Teddy-Development/story-time story-time-native --bin story
+```
+
+### Publishing to npm
+
+`.github/workflows/npm-publish.yml` publishes the package that `npx story-time`
+runs. It needs one setup step: create an npm automation token and add it as the
+repository secret `NPM_TOKEN` (Settings > Secrets and variables > Actions).
+Then bump `version` in `package.json` and both plugin manifests, and publish a
+GitHub release tagged `v<version>`. The workflow checks that the tag matches,
+runs `npm test`, and runs `npm publish --provenance --access public`. Without
+`NPM_TOKEN` it tests and skips the publish with a notice. It can also be run
+by hand from the Actions tab.
+
+### Native CLI and one-step release install
+
 Native `story init`, `story push`, `story adopt preview`, `story plan`,
 `story config`, `story show`, `story list`, `story lint`, `story stats`, `story secret`, `story issues`, `story note`, `story set`, `story split`, `story sprint`, `story forecast`, `story estimates`, `story burndown`, `story burnup`, `story new`, `story rank`, `story assignment`, `story machine`, `story mcp`, `story export`, `story table`, `story judge`, `story group`, `story taxonomy`, `story check-pr`, `story sync-merge`, `story help`, and `story metrics` require Rust and Cargo. No command requires Node.
 
@@ -570,6 +626,7 @@ node skills/story-time/scripts/story.mjs help
 ```
 story new --title "Reset password via emailed link" --statement "As a …, I want …, so that …." --ac "Given …, when …, then …"
 story new --title "Fix the chart legend" --image ~/shots/legend.png   # saved to backlog/assets/<ID>/, linked under ## Images
+story set ST-001 --image ~/shots/after.png                       # add an image to an existing story
 story lint                   # INVEST / Definition of Ready, exit 1 on errors
 story rank --limit 5         # WSJF over ready, unblocked stories
 story set ST-001 size=3 value=8 time_criticality=5 risk_reduction=3 --note "poker 3/3/5"
@@ -656,11 +713,14 @@ before its implementation (see `git log`). Keep it that way.
 npm test
 ```
 
-Two suites:
+The suites:
 
 - `skills/story-time/scripts/test/`: domain, repository contract, saga,
   use cases, CLI end-to-end.
-- `test/install.test.mjs`: the installer, against a temp `$HOME`, for both agents.
+- `installer/test/`: the npx installer. Domain plan, the SkillFileSystem
+  contract on memory and disk, the install use case and its saga rollback,
+  the terminal prompter, the bin against a temp `$HOME`, and the npm package
+  contents.
 - `test/skills.test.mjs`: the skill library itself. Expected skill set, valid
   frontmatter with a "Use when" trigger, Codex `agents/openai.yaml`, links that resolve, cross-references
   to skills that exist, length limits, README coverage, Claude and Codex plugin manifests.
