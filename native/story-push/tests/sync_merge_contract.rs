@@ -565,3 +565,38 @@ fn bookkeeping_only_cards_are_still_mirrored_by_all() {
     let rep = report(&r.sync(&["--all", "--json"]));
     assert_eq!(rep["updated"], serde_json::json!(["ST-001"]), "{rep}");
 }
+
+/// ST-163: a merge that names a card only by its issue number, while the card's status changes.
+fn bare_reference_with_a_status_change(r: &Repo) -> String {
+    r.card("ST-001", "in-progress", Some(12));
+    let base = r.commit("base");
+    r.card("ST-001", "done", Some(12));
+    let merge = r.commit("Merge pull request #25");
+    r.last_success(&base);
+    r.pull(&merge, 25, "Stories: #12");
+    r.issue(12, "OPEN");
+    merge
+}
+
+#[test]
+fn st163_a_bare_issue_reference_gets_one_merge_comment_and_no_state_comment() {
+    let r = Repo::github();
+    let merge = bare_reference_with_a_status_change(&r);
+    let o = r.sync(&["--json"]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", out(&o), err(&o));
+    let calls = r.calls();
+    assert_eq!(count(&calls, "issue comment 12 "), 1, "{calls}");
+    let rep = report(&o);
+    assert_eq!(
+        rep["commented"],
+        serde_json::json!([{"issue": 12, "pr": 25, "kind": "merge"}]),
+        "{rep}"
+    );
+    // A rerun that sees the bot's merge marker posts nothing.
+    let marker = format!("Merged in #25 ({merge})\n<!-- story-time:v1:merge-sync={merge} -->");
+    r.comments(12, &[(BOT, &marker)]);
+    r.reset_calls();
+    let o = r.sync(&["--json"]);
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(count(&r.calls(), "issue comment"), 0, "{}", r.calls());
+}
