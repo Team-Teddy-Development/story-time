@@ -40,12 +40,17 @@ export function acceptanceCriteria(story) {
   return listItems(raw);
 }
 
+// Items at the shallowest list indent are criteria; a deeper item is a note under the
+// criterion above it (ST-205).
 export function listItems(raw) {
-  return raw
+  const items = raw
     .split(/\r?\n/)
-    .map((line) => /^\s*[-*]\s+(?:\[( |x|X)\]\s+)?(.+)$/.exec(line))
-    .filter(Boolean)
-    .map(([, box, text]) => ({ text: text.trim(), done: box === 'x' || box === 'X' }));
+    .map((line) => /^(\s*)[-*]\s+(?:\[( |x|X)\]\s+)?(.+)$/.exec(line))
+    .filter(Boolean);
+  const base = Math.min(...items.map(([, indent]) => [...indent].length));
+  return items
+    .filter(([, indent]) => [...indent].length === base)
+    .map(([, , box, text]) => ({ text: text.trim(), done: box === 'x' || box === 'X' }));
 }
 
 export function appendChangelog(story, note, date = today()) {
