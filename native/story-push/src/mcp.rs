@@ -1462,12 +1462,17 @@ fn story_lint(server: &Server, args: &Map<String, Value>) -> Result<Value, ToolE
             org.need(story, &[])?;
         }
     }
+    let unmerged = match &org {
+        Some(_) => Vec::new(),
+        None => crate::next_id::reserved_ids(&repo.dir).unwrap_or_default(),
+    };
     let ctx = lint::Context {
         stories: Some(&all),
         root: Some(&repo.root.path),
         org: org.as_ref().map(|org| &org.index),
         declared: server.declared(&repo.root.key),
         refined_stale_days: lint::refined_stale_days(&repo.settings),
+        unmerged: Some(&unmerged),
     };
     let (mut errors, mut warnings) = (0, 0);
     let mut results = Vec::new();

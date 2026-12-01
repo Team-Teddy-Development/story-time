@@ -187,10 +187,12 @@ pub(crate) fn apply(
     let ready = |s: &Js| matches!(s.get("status"), Js::Str(st) if st == "ready");
     if ready(&next) && !ready(current) && !force {
         let stories = list::stories(dir, None).map_err(Refusal::Other)?;
+        let unmerged = crate::next_id::reserved_ids(dir).unwrap_or_default();
         let ctx = Context {
             stories: Some(&stories),
             root: Some(root),
             org,
+            unmerged: Some(&unmerged),
             ..Context::default()
         };
         let errors: Vec<lint::Finding> = lint::lint_story(&next, &ctx)

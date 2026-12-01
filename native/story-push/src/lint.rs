@@ -53,6 +53,9 @@ pub(crate) struct Context<'a> {
     pub(crate) declared: Option<&'a [String]>,
     /// `team.refinedStaleDays`; `None` means [`refined::STALE_DAYS`].
     pub(crate) refined_stale_days: Option<u64>,
+    /// Story ids on other branches, such as an open `story-time/<id>` proposal (ST-207). A link
+    /// to one of them is a warning, not an error, until it merges.
+    pub(crate) unmerged: Option<&'a [String]>,
 }
 
 type Found = Result<Vec<(Severity, String)>, String>;
@@ -476,6 +479,15 @@ fn absent(
     blocks: bool,
 ) -> Option<(Severity, String)> {
     let missing = || {
+        if ctx
+            .unmerged
+            .is_some_and(|ids| ids.iter().any(|known| known == id))
+        {
+            return Some((
+                Severity::Warning,
+                format!("{verb} {id}, which exists only on an unmerged branch. Not independent until it merges."),
+            ));
+        }
         Some((
             Severity::Error,
             format!("{verb} {id}, which does not exist."),
@@ -828,12 +840,14 @@ pub fn run(args: &[String]) -> Result<(String, u8), Failure> {
     } else {
         show::require_all(&dir, &flags.positional)?
     };
+    let unmerged = crate::next_id::reserved_ids(&dir).unwrap_or_default();
     let ctx = Context {
         stories: Some(&all),
         root: Some(&loaded.root),
         org: None,
         declared: None,
         refined_stale_days: refined_stale_days(&settings),
+        unmerged: Some(&unmerged),
     };
     let mut results = Vec::new();
     for story in &targets {

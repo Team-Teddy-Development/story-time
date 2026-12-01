@@ -61,7 +61,7 @@ fn git(dir: &Path, args: &[&str]) -> std::io::Result<Output> {
 
 /// `gitReservedIds`: nothing outside a git repository (or without git); otherwise the ids in
 /// the backlog folder of every branch, as of the last fetch.
-fn reserved_ids(dir: &Path) -> Result<Vec<String>, String> {
+pub(crate) fn reserved_ids(dir: &Path) -> Result<Vec<String>, String> {
     if !git(dir, &["rev-parse", "--show-toplevel"]).is_ok_and(|o| o.status.success()) {
         return Ok(Vec::new());
     }
