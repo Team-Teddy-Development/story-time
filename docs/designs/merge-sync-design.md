@@ -1,6 +1,6 @@
 # Merge Sync: Keep Story Issues in Step with Merged Pull Requests
 
-*   **Author:** Eric Jernigan
+*   **Author:** Story Time maintainers
 *   **Status:** In Review
 *   **Revision:** 3.4 (after EGM review Stage 9 re-audit)
 *   **Date:** 2026-11-16
@@ -58,7 +58,7 @@ it warns, and `story-sync` reopens the issue. `story-accept` stays the only way 
 Within story-time, story issues close only when an agent runs `story push`
 after `story-accept`.
 When that step is skipped, the issue stays open, or its title and labels drift
-from the card. The ST-151 source case is in `Varsity-Engine/varsity-mcp`, a
+from the card. The ST-151 source case is in `Example-Org/example-mcp`, a
 repository that uses story-time:
 
 *   PR #80 merged with no `Stories:` line.
@@ -576,7 +576,7 @@ as a resolution.
 *   `docs/designs/merge-sync.md`: the brainstorm brief.
 *   `docs/playbook.md` §3: the enforcement templates.
 *   `docs/native-story-push.md`: the CLI build and install.
-*   `Varsity-Engine/varsity-mcp` #79 and #80: the source incident.
+*   `Example-Org/example-mcp` #79 and #80: the source incident.
 *   EGM (Elephant-Goldfish Model) review reports for this design are on
     PR #345.
 

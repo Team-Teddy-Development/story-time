@@ -1,4 +1,7 @@
 name: telemetry-smoke
+# The gateway is deployment configuration. Set the repository variable
+# TELEMETRY_GATEWAY_URL (for example https://otel.example.com); the OIDC audience is that
+# URL, and the OTLP paths are /v1/logs and /v1/metrics under it.
 on:
   workflow_dispatch:
 permissions:
@@ -8,9 +11,11 @@ jobs:
   logs:
     runs-on: ubuntu-latest
     env:
-      AUDIENCE: https://xanthos.teamteddy.net
-      LOGS_URL: https://xanthos.teamteddy.net/v1/logs
+      AUDIENCE: ${{ vars.TELEMETRY_GATEWAY_URL }}
+      LOGS_URL: ${{ vars.TELEMETRY_GATEWAY_URL }}/v1/logs
     steps:
+      - name: Require the gateway variable
+        run: test -n "$AUDIENCE" || { echo "::error::set the TELEMETRY_GATEWAY_URL repository variable"; exit 1; }
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --release --locked --manifest-path native/story-push/Cargo.toml
@@ -56,9 +61,11 @@ jobs:
   metrics:
     runs-on: ubuntu-latest
     env:
-      AUDIENCE: https://xanthos.teamteddy.net
-      METRICS_URL: https://xanthos.teamteddy.net/v1/metrics
+      AUDIENCE: ${{ vars.TELEMETRY_GATEWAY_URL }}
+      METRICS_URL: ${{ vars.TELEMETRY_GATEWAY_URL }}/v1/metrics
     steps:
+      - name: Require the gateway variable
+        run: test -n "$AUDIENCE" || { echo "::error::set the TELEMETRY_GATEWAY_URL repository variable"; exit 1; }
       - name: Send one story_time_ gauge through the gateway
         run: |
           set -u

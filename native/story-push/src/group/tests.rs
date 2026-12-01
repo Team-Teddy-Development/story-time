@@ -12,7 +12,7 @@ use std::{
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 const TAXONOMY: &str = r#"{"epics":[
-  {"name":"Core cutover","description":"Cut varsity-engine callers over to the Core API","features":[
+  {"name":"Core cutover","description":"Cut example-app callers over to the Core API","features":[
     {"name":"Engine call cutovers","description":"Cut one engine module over to Core API calls"},
     {"name":"Bypass retirement","description":"Remove bypass credentials"}]},
   {"name":"Platform & infrastructure","description":"Hosting EC2 database roles","features":[
@@ -41,13 +41,13 @@ impl Project {
         };
         story(
             "VC-073",
-            "Cut varsity-engine results calls over to the Core API",
+            "Cut example-app results calls over to the Core API",
             "refined",
             "epic: VC-CORE\n",
         );
         story(
             "VC-074",
-            "Cut varsity-engine media calls over to the Core API",
+            "Cut example-app media calls over to the Core API",
             "draft",
             "",
         );
@@ -112,7 +112,7 @@ fn dry_run_writes_nothing() {
         .collect();
     let out = p.run(Some(&fake), &[]).unwrap();
     assert!(out.starts_with("engine: jev (jev-1.13.0)\n"), "{out}");
-    assert!(out.contains("VC-073  Cut varsity-engine results calls over to the Core API\n  VC-CORE → Core cutover / Engine call cutovers  (epic 0.8, feature 0.8, jev-1.14.0)\n"), "{out}");
+    assert!(out.contains("VC-073  Cut example-app results calls over to the Core API\n  VC-CORE → Core cutover / Engine call cutovers  (epic 0.8, feature 0.8, jev-1.14.0)\n"), "{out}");
     assert!(out.contains("VC-074"), "{out}");
     assert!(
         !out.contains("VC-075"),
@@ -252,7 +252,7 @@ fn sync_fields_needs_a_github_tracker_and_names_what_it_will_create() {
 fn sync_fields_report_lists_each_change() {
     use crate::github_fields::Change;
     let out = super::report::sync(
-        "Varsity-Engine",
+        "Example-Org",
         &[
             Change::Created {
                 field: "Epic".into(),
@@ -266,7 +266,7 @@ fn sync_fields_report_lists_each_change() {
     );
     assert_eq!(
         out,
-        "Varsity-Engine issue fields:\n  Epic: created with Core cutover, Recruit portal\n  Feature: added Engine call cutovers\n"
+        "Example-Org issue fields:\n  Epic: created with Core cutover, Recruit portal\n  Feature: added Engine call cutovers\n"
     );
     let same = super::report::sync(
         "o",

@@ -701,7 +701,7 @@ fn a_client_with_orgs_needs_a_registry() {
     fs::write(
         &fixture.clients,
         format!(
-            "[[client]]\nid = \"scoped\"\ntoken_sha256 = \"{}\"\nscopes = [\"read\"]\norgs = [\"varsity\"]\n",
+            "[[client]]\nid = \"scoped\"\ntoken_sha256 = \"{}\"\nscopes = [\"read\"]\norgs = [\"example\"]\n",
             sha256(READER.as_bytes())
         ),
     )
@@ -717,7 +717,7 @@ fn a_client_with_orgs_needs_a_registry() {
     assert_eq!(output.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("client scoped") && stderr.contains("org varsity"),
+        stderr.contains("client scoped") && stderr.contains("org example"),
         "{stderr}"
     );
 }

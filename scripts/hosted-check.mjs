@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // ST-227: read-only checks of a deployed hosted story server (`story mcp --http`).
 //
-//   STORY_TOKEN=... node scripts/hosted-check.mjs --url https://storytime.teamteddy.net \
+//   STORY_TOKEN=... node scripts/hosted-check.mjs --url https://story.example.com \
 //     [--token-file FILE] [--expect-repo KEY]...
 //
 // Prints one `PASS|FAIL <check>: <detail>` line per check and exits 0 when every check
