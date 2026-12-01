@@ -287,7 +287,9 @@ fn fewer_than_three_closed_sprints_give_unknown_dates_with_the_count() {
     let p = Project::new();
     p.closed(&[10, 10]).open("ST-201", Some(5), "");
     let report = p.forecast(&["--ids", "ST-201", "--today", "2026-11-15"]);
-    assert_eq!(report["sample_count"], 2);
+    // ST-204: below 3 sprints the runs sample the 28 days to --today, and here none has points.
+    assert_eq!(report["sample_source"], "daily_throughput");
+    assert_eq!(report["sample_count"], 28);
     assert_eq!(report["remaining_points"], 5);
     let rows = report["rows"].as_array().unwrap();
     assert_eq!(rows.len(), 2);
@@ -461,4 +463,48 @@ fn a_calendar_that_ends_after_the_listed_sprints_is_still_reproducible() {
     let report: Value = serde_json::from_slice(&first.stdout).unwrap();
     assert_eq!(report["rows"][0]["date"], "2026-12-13");
     assert_eq!(report["rows"][1]["date"], "unknown");
+}
+
+/// ST-204: with fewer than 3 closed sprints, the forecast samples the points done on each day
+/// of the 28 days to --today, one draw per future day.
+#[test]
+fn fewer_than_three_sprints_sample_daily_throughput() {
+    let p = Project::new();
+    p.closed(&[10, 10]);
+    let first = chrono::NaiveDate::from_ymd_opt(2026, 10, 19).unwrap();
+    for n in 0..28 {
+        let day = first + chrono::Duration::days(n);
+        p.write(
+            &format!("ST-3{n:02}"),
+            "done",
+            "size: 2\n",
+            &[
+                "2026-10-01 set size=2".to_owned(),
+                format!("{day} set status=in-progress"),
+                format!("{day} set status=done"),
+            ],
+        );
+    }
+    p.open("ST-201", Some(5), "").open("ST-202", Some(5), "");
+    let report = p.forecast(&["--ids", "ST-201,ST-202", "--today", "2026-11-15"]);
+    assert_eq!(report["sample_source"], "daily_throughput", "{report}");
+    assert_eq!(dates(&report), ["2026-11-20", "2026-11-20"], "{report}");
+    assert_eq!(report["sample_count"], 28, "{report}");
+}
+
+#[test]
+fn no_done_points_in_28_days_leaves_both_dates_unknown_with_the_reason() {
+    let p = Project::new();
+    p.open("ST-201", Some(5), "");
+    let report = p.forecast(&["--ids", "ST-201", "--today", "2026-11-15"]);
+    for row in report["rows"].as_array().unwrap() {
+        assert_eq!(row["date"], "unknown", "{row}");
+        assert!(
+            row["reason"]
+                .as_str()
+                .unwrap()
+                .contains("no done points in the 28 days to 2026-11-15"),
+            "{row}"
+        );
+    }
 }
