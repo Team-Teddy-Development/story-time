@@ -20,7 +20,7 @@ export async function createStory(repo, input, { prefix = 'ST', date = today() }
   }
   if (input.notes) sections.Notes = input.notes;
 
-  const story = appendChangelog(
+  const created = appendChangelog(
     {
       id: await repo.nextId(prefix),
       title: input.title.trim(),
@@ -41,6 +41,8 @@ export async function createStory(repo, input, { prefix = 'ST', date = today() }
     'created',
     date,
   );
+  // A size set at creation logs `set size=N`, as story set does, so velocity counts it (ST-206).
+  const story = created.size === undefined ? created : appendChangelog(created, `set size=${created.size}`, date);
   const clean = Object.fromEntries(Object.entries(story).filter(([, v]) => v !== undefined));
   await repo.save(clean);
   return clean;
