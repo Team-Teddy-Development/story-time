@@ -111,8 +111,9 @@ pub struct Flags {
 }
 impl Flags {
     pub fn parse(args: &[String]) -> Result<Self, Failure> {
-        const BOOLEAN: [&str; 11] = [
+        const BOOLEAN: [&str; 12] = [
             "json",
+            "svg",
             "force",
             "include-refined",
             "command",

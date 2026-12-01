@@ -3,6 +3,7 @@ mod adoption_apply;
 pub mod assignment;
 mod blocked;
 pub mod burndown;
+mod burndown_svg;
 mod check_pr;
 pub mod config;
 mod criterion_level;
