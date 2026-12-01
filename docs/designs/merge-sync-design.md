@@ -989,7 +989,7 @@ first, then the implementation, as in commits 8580020 and ba9b94c. ST-154 (#350)
 *   **`test/story-policy-contract.rs`**:
     *   Remove `link()` (:58) and the three `real_cli_*` link tests (:91-117).
         Item 7 now covers them.
-    *   In `cartographer_preparation_keeps_distinct_story_ids_and_no_runtime_authority`
+    *   In the onboarding-preparation contract test (removed in ST-230)
         (:364; the call is at :400), replace the `link("Stories: ST-002")` assertion with an
         assertion that `backlog/ST-002.md` exists.
     *   In the meta-test list (:168-174), drop

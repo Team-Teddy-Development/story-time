@@ -151,7 +151,6 @@ pub const HISTORY: Allowlist = Allowlist(&[
     // Dated evidence and review records, kept as written.
     "docs/acceptance/",
     "docs/adoption-preview/",
-    "docs/cartographer/",
     "docs/designs/gap-sweep-review/",
     "docs/designs/hosted-story-mcp-review/",
     "docs/designs/merge-sync-design-review/",
@@ -164,9 +163,6 @@ pub const HISTORY: Allowlist = Allowlist(&[
     "docs/spikes/",
     "docs/ST-017-verification.md",
     "docs/verification/",
-    // The deployment-specific admission tool and its contract, pending removal.
-    "tools/cartographer-preflight/",
-    "tests/cartographer_setup.rs",
 ]);
 
 // ---------------------------------------------------------------------------------------------

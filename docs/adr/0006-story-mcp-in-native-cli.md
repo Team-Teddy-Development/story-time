@@ -6,7 +6,7 @@ Status: Accepted for ST-007 refinement, 2026-11-14. Hosted mode (`story mcp --ht
 
 Agents use story-time through shell commands. ST-007 asks for MCP tools that read and update stories. ST-011 asks for a Neo4j graph through the same MCP boundary. Article VIII requires Rust, and a wrapper around the historical Node CLI does not qualify.
 
-Every `story` command is native Rust in `native/story-push` (ADR 0003, superseded in part). The commands return rendered strings, select the repository from the current directory and environment variables, and report free-text errors. `story set` and `story note` overwrite files without a lock or a precondition. The repository already has one Rust MCP, `tools/cartographer-preflight` (ADR 0002): a synchronous, hand-written stdio JSON-RPC loop with fixed targets.
+Every `story` command is native Rust in `native/story-push` (ADR 0003, superseded in part). The commands return rendered strings, select the repository from the current directory and environment variables, and report free-text errors. `story set` and `story note` overwrite files without a lock or a precondition. The repository already has one Rust MCP, an admission preflight tool (ADR 0002, since removed): a synchronous, hand-written stdio JSON-RPC loop with fixed targets.
 
 The target clients are Claude Code and Codex on the owner's machine. Both launch stdio servers from a command and arguments. The current MCP revision, 2026-07-28, is stateless with per-request metadata; revisions up to 2025-11-25 use an `initialize` handshake.
 

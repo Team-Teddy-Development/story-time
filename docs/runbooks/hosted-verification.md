@@ -18,7 +18,6 @@ what to record in the story's Evidence.
 | #374 | ST-226 | Shipped in code; roll out the image so one unavailable repository stops blocking the rest. |
 | #303 | ST-137 | App write permissions and a sandbox repository, then the graph, write and comment checks. |
 | #28 | ST-008 | Criterion 2: the Grafana filters, signed in as the owner. |
-| #19 | ST-002 | Criterion 3: Cartographer admission and the authenticated portfolio readback. |
 
 ## The read-only check
 
@@ -146,9 +145,3 @@ the Loki datasource that receives story-time logs, over that run's time range:
 
 Record the run id and both counts in ST-008's Evidence, tick criterion 2, and accept the story.
 ST-009 (metrics) and ST-010 (traces) depend on ST-008 and have no export code yet.
-
-## 6. Cartographer admission (ST-002 criterion 3, #19)
-
-Admission is published by the Cartographer operator, with signing material that agents do not
-hold. Follow `docs/cartographer/README.md`, then fill `docs/cartographer/admission-evidence.md`
-from the authenticated portfolio: story-time listed under team-teddy, and its admission state.
