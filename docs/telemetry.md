@@ -1,17 +1,17 @@
 # Telemetry
 
-The native `story` binary can send one OTLP log event for each command it runs. Export is off by default. A run sends nothing and opens no connection unless an OTLP endpoint variable is set. The supported route is a GitHub Actions job that posts to the Xanthos ingest gateway with the job's OIDC token (decision in `docs/spikes/ST-122-observability-inventory.md`). Developer-machine export is out of scope.
+The native `story` binary can send one OTLP log event for each command it runs. Export is off by default. A run sends nothing and opens no connection unless an OTLP endpoint variable is set. The supported route is a GitHub Actions job that posts to an OTLP ingest gateway with the job's OIDC token (decision in `docs/spikes/ST-122-observability-inventory.md`). Developer-machine export is out of scope.
 
 ## Configuration
 
 | Variable | Effect |
 | --- | --- |
-| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Full logs URL, used as given, for example `https://xanthos.teamteddy.net/v1/logs`. |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Full logs URL, used as given, for example `https://otel.example.com/v1/logs`. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Base URL. `/v1/logs` is appended. Used when the logs variable is unset or empty. |
 | `OTEL_EXPORTER_OTLP_LOGS_HEADERS`, `OTEL_EXPORTER_OTLP_HEADERS` | Comma-separated `key=value` request headers with percent-encoded values, for example `Authorization=Bearer%20<token>`. The logs variable wins. |
 | `TRACEPARENT` | W3C trace context. A valid value supplies the event's trace id, so a caller can choose and record the correlation id. Otherwise the id is random. |
 
-The exporter speaks OTLP/HTTP with JSON encoding (`Content-Type: application/json`). Xanthos accepts `application/json` and `application/x-protobuf` and forwards the body unchanged (`xanthos/packages/ingest/src/server.ts:63`, `:340-344`).
+The exporter speaks OTLP/HTTP with JSON encoding (`Content-Type: application/json`). The gateway must accept `application/json`.
 
 ## Failure behavior
 
@@ -44,4 +44,4 @@ Loki turns OTLP resource attributes into stream labels and stores record attribu
 {service_name="story-time"} | trace_id="<correlation id>"
 ```
 
-`.github/workflows/telemetry-smoke.yml` runs successful and failing commands through the gateway and prints the correlation id of each.
+`.github/workflows/telemetry-smoke.yml` runs successful and failing commands through the gateway and prints the correlation id of each. It reads the gateway URL from the repository variable `TELEMETRY_GATEWAY_URL`.

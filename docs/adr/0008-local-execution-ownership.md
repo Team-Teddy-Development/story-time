@@ -20,7 +20,7 @@ lint. Identify the owner by machine, boot, PID, and process start time. Keep
 lifecycle status independent of ownership. Recover only a verified terminated
 owner, preserve its work location, and fence its token before another claim.
 
-Do not change the timer, build another scheduler, or bypass Cartographer intake
+Do not change the timer, build another scheduler, or bypass deployment intake
 and admission. Protect unknown legacy work. No claim of automatic reconciliation
 of old in-progress records is made.
 

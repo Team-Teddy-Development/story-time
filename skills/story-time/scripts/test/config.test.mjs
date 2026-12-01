@@ -38,12 +38,12 @@ test('ado tracker requires organization and project, and defaults the process to
 });
 
 test('gitea tracker requires a base url, owner, and repo, and keeps no token', () => {
-  const ok = { baseUrl: 'https://192.168.1.56', owner: 'team-teddy', repo: 'cartographer' };
+  const ok = { baseUrl: 'https://192.168.0.10', owner: 'example-org', repo: 'example-repo' };
   assert.deepEqual(parseConfig({ tracker: 'gitea', gitea: ok }).gitea, ok);
-  assert.equal(parseConfig({ tracker: 'gitea', gitea: { ...ok, baseUrl: 'http://192.168.1.56:3000/' } }).gitea.baseUrl, 'http://192.168.1.56:3000');
+  assert.equal(parseConfig({ tracker: 'gitea', gitea: { ...ok, baseUrl: 'http://192.168.0.10:3000/' } }).gitea.baseUrl, 'http://192.168.0.10:3000');
   assert.throws(() => parseConfig({ tracker: 'gitea' }), /gitea\.baseUrl/);
   assert.throws(() => parseConfig({ tracker: 'gitea', gitea: { ...ok, baseUrl: 'gitea.local' } }), /gitea\.baseUrl must be an http\(s\) URL/);
-  assert.throws(() => parseConfig({ tracker: 'gitea', gitea: { ...ok, baseUrl: 'ssh://git@192.168.1.56:30022' } }), /gitea\.baseUrl must be an http\(s\) URL/);
+  assert.throws(() => parseConfig({ tracker: 'gitea', gitea: { ...ok, baseUrl: 'ssh://git@192.168.0.10:30022' } }), /gitea\.baseUrl must be an http\(s\) URL/);
   assert.throws(() => parseConfig({ tracker: 'gitea', gitea: { ...ok, owner: undefined } }), /gitea\.owner/);
   assert.throws(() => parseConfig({ tracker: 'gitea', gitea: { ...ok, repo: undefined } }), /gitea\.repo/);
   assert.throws(() => parseConfig({ tracker: 'gitea', gitea: { ...ok, repo: 'a/b' } }), /gitea\.repo/);

@@ -31,18 +31,6 @@ jobs:
           test -f .claude/skills/story-time/SKILL.md
           test -f .agents/skills/story-time/SKILL.md
           test ! -e .claude/skills/story-time/scripts/test
-  cartographer-preflight:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-      - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --locked --manifest-path tools/cartographer-preflight/Cargo.toml
-      - run: cargo clippy --locked --manifest-path tools/cartographer-preflight/Cargo.toml --all-targets -- -D warnings
-      - run: rustc --edition=2021 -D warnings --test tests/cartographer_setup.rs -o /tmp/story-time-cartographer-setup-tests
-      - run: /tmp/story-time-cartographer-setup-tests --test-threads=1
   story-policy-tests:
     runs-on: ubuntu-latest
     steps:
@@ -53,6 +41,8 @@ jobs:
           /tmp/story-policy-tests
           rustc --edition=2021 --test test/story-policy-contract.rs -o /tmp/story-policy-contract
           /tmp/story-policy-contract
+          rustc --edition=2021 -D warnings --test test/private-references.rs -o /tmp/private-references
+          /tmp/private-references
   native-push:
     runs-on: ubuntu-latest
     steps:

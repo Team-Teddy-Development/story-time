@@ -504,13 +504,13 @@ mod tests {
 
     #[test]
     fn a_clone_url_names_its_repository_and_only_https_takes_a_token() {
-        let github = target("https://github.com/Varsity-Engine/varsity-core.git", false)
+        let github = target("https://github.com/Example-Org/example-core.git", false)
             .unwrap()
             .unwrap();
         assert_eq!(github.origin, "https://github.com");
         assert_eq!(
             (github.owner.as_str(), github.name.as_str()),
-            ("Varsity-Engine", "varsity-core")
+            ("Example-Org", "example-core")
         );
         let local = target("http://127.0.0.1:8123/git/o/core.git", false)
             .unwrap()
@@ -531,13 +531,13 @@ mod tests {
 
     #[test]
     fn plain_http_to_another_host_takes_a_token_only_with_the_permission() {
-        let lan = "http://192.168.1.56:30003/team-teddy/xanthos.git";
+        let lan = "http://192.168.0.10:30003/example-org/example-repo.git";
         assert!(target(lan, false).is_err());
         let allowed = target(lan, true).unwrap().unwrap();
-        assert_eq!(allowed.origin, "http://192.168.1.56:30003");
+        assert_eq!(allowed.origin, "http://192.168.0.10:30003");
         assert_eq!(
             (allowed.owner.as_str(), allowed.name.as_str()),
-            ("team-teddy", "xanthos")
+            ("example-org", "example-repo")
         );
         assert!(target("http://127.0.0.1:3000/o/core.git", false).is_ok());
         assert!(target("https://gitea.example/o/core.git", false).is_ok());
@@ -549,7 +549,7 @@ mod tests {
     fn a_gitea_token_goes_only_in_the_value_variable_and_a_file_url_takes_none() {
         let token = "gta_ExampleGiteaBotToken";
         let gitea = Gitea::new(&format!("{token}\n")).unwrap();
-        let clone = "http://192.168.1.56:30003/team-teddy/xanthos.git";
+        let clone = "http://192.168.0.10:30003/example-org/example-repo.git";
         assert!(gitea.git_environment(clone, false).is_err());
         let access = gitea.git_environment(clone, true).unwrap();
         let basic = base64(format!("x-access-token:{token}").as_bytes());
@@ -559,7 +559,7 @@ mod tests {
                 ("GIT_CONFIG_COUNT".to_owned(), "1".to_owned()),
                 (
                     "GIT_CONFIG_KEY_0".to_owned(),
-                    "http.http://192.168.1.56:30003/.extraheader".to_owned()
+                    "http.http://192.168.0.10:30003/.extraheader".to_owned()
                 ),
                 (
                     "GIT_CONFIG_VALUE_0".to_owned(),
@@ -573,7 +573,7 @@ mod tests {
         }
         assert_eq!(access.secrets, [token.to_owned(), basic.clone()]);
         assert_eq!(gitea.secrets(), [token.to_owned(), basic]);
-        let none = gitea.git_environment("file:///srv/git/xanthos.git", false);
+        let none = gitea.git_environment("file:///srv/git/example-repo.git", false);
         let none = none.unwrap();
         assert!(none.environment.is_empty() && none.secrets.is_empty());
     }
@@ -713,10 +713,13 @@ mod tests {
     fn the_gitea_api_is_at_the_origin_of_the_clone() {
         let api = |clone: &str, plain| gitea_api(clone, plain).unwrap();
         assert_eq!(
-            api("http://192.168.1.56:30003/team-teddy/xanthos.git", true),
+            api(
+                "http://192.168.0.10:30003/example-org/example-repo.git",
+                true
+            ),
             Some((
-                "http://192.168.1.56:30003/api/v1".into(),
-                "192.168.1.56".into()
+                "http://192.168.0.10:30003/api/v1".into(),
+                "192.168.0.10".into()
             ))
         );
         assert_eq!(
@@ -727,6 +730,6 @@ mod tests {
             ))
         );
         assert_eq!(api("file:///srv/o/r.git", false), None);
-        assert!(gitea_api("http://192.168.1.56:30003/o/r.git", false).is_err());
+        assert!(gitea_api("http://192.168.0.10:30003/o/r.git", false).is_err());
     }
 }

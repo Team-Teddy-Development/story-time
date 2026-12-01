@@ -146,7 +146,7 @@ mod tests {
           {"name":"Platform & infrastructure","description":"Hosting servers EC2 database roles credentials","features":[
             {"name":"Core runtime hosting","description":"EC2 host OS roles"},
             {"name":"Database roles & credentials","description":"Postgres grants"}]},
-          {"name":"Core cutover","description":"Cut varsity-engine callers over to the Core API","features":[
+          {"name":"Core cutover","description":"Cut example-app callers over to the Core API","features":[
             {"name":"Engine call cutovers","description":"Cut one engine module over to Core API calls"}]}]}"#).unwrap()
     }
 
@@ -156,7 +156,7 @@ mod tests {
         let mut k = KeywordClassifier {
             why: "no key".into(),
         };
-        let state = json!({"title":"Cut varsity-engine results calls over to the Core API","statement":"","criteria":[]});
+        let state = json!({"title":"Cut example-app results calls over to the Core API","statement":"","criteria":[]});
         let out = k.classify(&state, &questions(&t)).unwrap();
         let choice = interpret(&t, &out.answers).unwrap();
         assert_eq!(choice.epic.name.as_deref(), Some("Core cutover"));

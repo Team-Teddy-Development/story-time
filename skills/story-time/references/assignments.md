@@ -1,7 +1,7 @@
 # Local agent assignments
 
 ST-168 adds execution ownership beside story status. It does not redefine readiness,
-acceptance, dependencies, tracker synchronization, or Cartographer admission.
+acceptance, dependencies, tracker synchronization, or deployment admission.
 
 ## Commands
 
@@ -124,5 +124,5 @@ cargo test --manifest-path native/story-push/Cargo.toml --test assignment_contra
 
 The tests execute the real CLI in temporary repositories and linked worktrees,
 with live and terminated process fixtures, concurrent claimants, stale tokens,
-malformed state, and retained uncommitted work. They do not claim that the live
-Cartographer backlog has been reconciled or that its 83 legacy owners are dead.
+malformed state, and retained uncommitted work. They do not claim that any live
+backlog has been reconciled or that its legacy owners are dead.

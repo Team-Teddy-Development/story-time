@@ -1,9 +1,9 @@
 # Concepts Brief: Close Stories After a PR Merges
 
-**Author:** Eric Jernigan
+**Author:** Story Time maintainers
 **Date:** 2026-11-16
 **Mode:** BRAINSTORM (multi-lens)
-**Codebase inspected:** `/home/ejernigan/source/team-teddy/story-time`
+**Codebase inspected:** `the story-time checkout`
 
 > **Correction (2026-11-16, after review):** The reviewers read a stale anchor checkout (branch `claude/story-time-skills-uubus7`, Node `.mjs` code). The real default branch is `origin/main`. It has `docs/playbook.md`, `.github/workflows/story-link.yml`, `.github/workflows/story-ids.yml`, a Gitea gateway, and 139 Rust files. The premise rows that say these do not exist are wrong. File and line references to `src/*.mjs` describe the old code.
 >

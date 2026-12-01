@@ -299,8 +299,7 @@ handles it. You can pin the model with `"jev": { "model": "jev-1.13.0" }` in
 `settings.json`, and the CLI rejects any other `jev` key, so a key can't end
 up in that file.
 
-The Jev client follows the contract your org already runs in production
-(`varsity-engine`, `lib/pdca/jev-*`):
+The Jev client follows a contract already proven in production:
 - **Endpoint.** It talks only to `https://api.typesafe.ai`, with a Bearer key. It refuses redirects,
   because a redirect would re-send the request body to another origin.
 - **Retries and auth.** Requests time out after 10 s. 408, 429, 5xx, timeouts and transport errors get three attempts, honouring `retry-after`.
@@ -446,7 +445,7 @@ id = "agent-a"
 token_sha256 = "<64 lowercase hexadecimal digits>"
 scopes = ["read", "write"]   # read, write, comment
 prefixes = ["ST"]            # optional; limits write and comment to these story prefixes
-orgs = ["varsity"]           # optional; limits each scope to the repositories of these orgs
+orgs = ["example"]           # optional; limits each scope to the repositories of these orgs
 url_token = true             # optional; this client can give its token in the URL path
 ```
 
@@ -494,32 +493,32 @@ story mcp --http 0.0.0.0:8080 --registry <registry.toml> --data <dir> --clients 
 ```
 
 ```toml
-org = "varsity"                 # optional; the org of each repository that names none
+org = "example"                 # optional; the org of each repository that names none
 fetch_ttl_seconds = 30          # optional; 30 is the default
 [[repo]]
-key = "varsity-core"
-clone = "https://github.com/Varsity-Engine/varsity-core.git"
+key = "example-core"
+clone = "https://github.com/Example-Org/example-core.git"
 forge = "github"                # "github" or "gitea"
 default_branch = "main"         # optional; the default is the HEAD of the remote
 prefixes = ["VC", "ST"]         # every story prefix of this repository
 [[repo]]
-key = "varsity-web"
-clone = "https://github.com/Varsity-Engine/varsity-web.git"
+key = "example-web"
+clone = "https://github.com/Example-Org/example-web.git"
 forge = "github"
 prefixes = ["VE"]
 [[repo]]
 key = "story-time"
-org = "team-teddy"              # optional; this repository is in another org
+org = "tools"                   # optional; this repository is in another org
 clone = "https://github.com/Team-Teddy-Development/story-time.git"
 forge = "github"
-prefixes = ["ST"]               # another org can declare a prefix that `varsity` also has
+prefixes = ["ST"]               # another org can declare a prefix that `example` also has
 [[repo]]
-key = "xanthos"
-org = "team-teddy"
-clone = "http://192.168.1.56:30003/team-teddy/xanthos.git"
+key = "example-repo"
+org = "tools"
+clone = "http://192.168.0.10:30003/example-org/example-repo.git"
 forge = "gitea"
 allow_http = true               # needed for plain http to a host that is not loopback
-prefixes = ["XAN"]
+prefixes = ["EX"]
 ```
 
 One server can hold several orgs. A repository names its `org`, or takes the top-level one; with neither, its org is `default`. An org is a boundary for links:
@@ -542,7 +541,7 @@ The server refuses to start when an entry names a `forge` other than `github` an
 A registry can name the org's home repository: the registered repository whose `repos.toml` lists each repository of the org as a `[[repo]]` card with at least a `key`. Two optional top-level keys turn on three read-only tools:
 
 ```toml
-home = "varsity-home"            # the key of a [[repo]] in this registry
+home = "example-home"            # the key of a [[repo]] in this registry
 home_bundle = ".claude/home"     # optional; the folder each repository vendors from home
 ```
 

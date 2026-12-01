@@ -13,7 +13,7 @@ const TOKEN = 'read-token-do-not-print-0123456789';
 
 const repo = (key, extra = {}) => ({
   key,
-  org: 'varsity',
+  org: 'example',
   state: 'ready',
   sha: 'a'.repeat(40),
   fetched_at: '2026-11-30T19:00:00.000Z',
@@ -79,19 +79,19 @@ async function check(world, extra = []) {
 }
 
 test('hosted-check passes a healthy server and prints each repository as evidence', async () => {
-  const { code, out } = await check({ repos: [repo('varsity-core'), repo('varsity-web', { prefixes: ['VE'] })] });
+  const { code, out } = await check({ repos: [repo('example-core'), repo('example-web', { prefixes: ['VE'] })] });
   assert.equal(code, 0, out);
   assert.match(out, /^PASS healthz: 200$/m);
   assert.match(out, /^PASS readyz: 200$/m);
   assert.match(out, /^PASS auth: \/mcp without a token is 401$/m);
   assert.match(out, /^PASS schema: story_repos output schema accepts added fields$/m);
-  assert.match(out, /^PASS repo varsity-core: org varsity, ready, sha a{40}, fetched_at 2026-11-30T19:00:00\.000Z$/m);
-  assert.match(out, /^PASS repo varsity-web: /m);
+  assert.match(out, /^PASS repo example-core: org example, ready, sha a{40}, fetched_at 2026-11-30T19:00:00\.000Z$/m);
+  assert.match(out, /^PASS repo example-web: /m);
   assert.ok(!out.includes(TOKEN), 'the token is never printed');
 });
 
 test('hosted-check fails a server that answers without a token or is not ready', async () => {
-  const { code, out } = await check({ repos: [repo('varsity-core')], unauthenticated: 200, readyz: 503 });
+  const { code, out } = await check({ repos: [repo('example-core')], unauthenticated: 200, readyz: 503 });
   assert.equal(code, 1, out);
   assert.match(out, /^FAIL readyz: 503$/m);
   assert.match(out, /^FAIL auth: \/mcp without a token is 200, want 401$/m);
@@ -99,31 +99,31 @@ test('hosted-check fails a server that answers without a token or is not ready',
 
 test('hosted-check names a closed output schema and a repository that cannot resolve its host', async () => {
   const closed = { ...openSchema, additionalProperties: false, properties: { repositories: { type: 'array', items: { type: 'object', additionalProperties: false } } } };
-  const dns = repo('varsity-mcp', { last_error: 'git fetch failed: Could not resolve host: github.com' });
-  const { code, out } = await check({ schema: closed, repos: [repo('varsity-core'), dns] });
+  const dns = repo('example-mcp', { last_error: 'git fetch failed: Could not resolve host: github.com' });
+  const { code, out } = await check({ schema: closed, repos: [repo('example-core'), dns] });
   assert.equal(code, 1, out);
   assert.match(out, /^FAIL schema: story_repos output schema refuses added fields at \/, \/properties\/repositories\/items$/m);
-  assert.match(out, /^FAIL repo varsity-mcp: .*last_error git fetch failed: Could not resolve host: github\.com$/m);
-  assert.match(out, /^PASS repo varsity-core: /m);
+  assert.match(out, /^FAIL repo example-mcp: .*last_error git fetch failed: Could not resolve host: github\.com$/m);
+  assert.match(out, /^PASS repo example-core: /m);
 });
 
 test('hosted-check --expect-repo needs the repository ready with at least one card', async () => {
-  const repos = [repo('varsity-core'), repo('varsity-workflow', { prefixes: ['VW'] })];
-  const listed = await check({ repos, stories: { 'varsity-workflow': [{ id: 'VW-001' }] } }, ['--expect-repo', 'varsity-workflow']);
+  const repos = [repo('example-core'), repo('example-workflow', { prefixes: ['VW'] })];
+  const listed = await check({ repos, stories: { 'example-workflow': [{ id: 'VW-001' }] } }, ['--expect-repo', 'example-workflow']);
   assert.equal(listed.code, 0, listed.out);
-  assert.match(listed.out, /^PASS expect varsity-workflow: ready in org varsity, story_list returned 1 card \(VW-001\)$/m);
+  assert.match(listed.out, /^PASS expect example-workflow: ready in org example, story_list returned 1 card \(VW-001\)$/m);
 
-  const empty = await check({ repos }, ['--expect-repo', 'varsity-workflow']);
+  const empty = await check({ repos }, ['--expect-repo', 'example-workflow']);
   assert.equal(empty.code, 1, empty.out);
-  assert.match(empty.out, /^FAIL expect varsity-workflow: story_list returned no card$/m);
+  assert.match(empty.out, /^FAIL expect example-workflow: story_list returned no card$/m);
 
-  const missing = await check({ repos: [repo('varsity-core')] }, ['--expect-repo', 'varsity-workflow']);
+  const missing = await check({ repos: [repo('example-core')] }, ['--expect-repo', 'example-workflow']);
   assert.equal(missing.code, 1, missing.out);
-  assert.match(missing.out, /^FAIL expect varsity-workflow: not in story_repos$/m);
+  assert.match(missing.out, /^FAIL expect example-workflow: not in story_repos$/m);
 
-  const down = await check({ repos: [repo('varsity-workflow', { state: 'unavailable', sha: null, fetched_at: null, last_error: 'installation 404' })] }, ['--expect-repo', 'varsity-workflow']);
+  const down = await check({ repos: [repo('example-workflow', { state: 'unavailable', sha: null, fetched_at: null, last_error: 'installation 404' })] }, ['--expect-repo', 'example-workflow']);
   assert.equal(down.code, 1, down.out);
-  assert.match(down.out, /^FAIL expect varsity-workflow: state unavailable, last_error installation 404$/m);
+  assert.match(down.out, /^FAIL expect example-workflow: state unavailable, last_error installation 404$/m);
 });
 
 test('hosted-check refuses to run without a token', async () => {

@@ -128,7 +128,6 @@ fn contract_suite_uses_source_checkout_from_unrelated_directory() {
     for name in [
         "repository_has_github_dogfooding_contract",
         "setup_defaults_to_explicit_auto_without_changing_existing_configs",
-        "cartographer_preparation_keeps_distinct_story_ids_and_no_runtime_authority",
         "real_cli_rejects_a_story_added_independently_to_the_base_branch",
     ] {
         assert!(output.contains(&format!("test {name} ... ok")), "{output}");
@@ -210,7 +209,7 @@ fn story_cli_reads_auto_configuration_without_weakening_verification() {
         "New and replacement executable implementations and tests use Rust",
         "Record acceptance evidence and the exact source commit with the story.",
         "Verify the actual CLI or skill installation path affected by the change.",
-        "Keep signing keys outside the agent session; a local project binding does not grant Cartographer admission.",
+        "Keep signing keys outside the agent session.",
         "Acceptance criteria describe observable outcomes and the test plan names their verification commands",
         "Name the affected CLI commands or skills and the expected observable result.",
     ] {
@@ -319,42 +318,3 @@ fn real_init_saves_setup_sync_modes_for_each_tracker() {
     }
 }
 
-#[test]
-fn cartographer_preparation_keeps_distinct_story_ids_and_no_runtime_authority() {
-    let bootstrap = fs::read_to_string(repository_root().join("backlog/ST-001.md")).unwrap();
-    assert!(bootstrap.contains("title: Track our own feature work through GitHub stories"));
-    let onboarding = fs::read_to_string(repository_root().join("backlog/ST-002.md")).unwrap();
-    assert!(onboarding.contains("id: ST-002\n"));
-    assert!(onboarding.contains("Given operator-published admission"));
-    let binding =
-        fs::read_to_string(repository_root().join("docs/cartographer/project-binding.json"))
-            .unwrap();
-    assert!(binding.contains("\"onboardingStory\": \"ST-002\""));
-    for field in [
-        "authorizesRuntimeActivation",
-        "authorizesDeployment",
-        "authorizesPublication",
-    ] {
-        assert!(binding.contains(&format!("\"{field}\": false")));
-    }
-    let result = Command::new("node")
-        .args([
-            "skills/story-time/scripts/story.mjs",
-            "show",
-            "ST-002",
-            "--json",
-        ])
-        .current_dir(repository_root())
-        .env_remove("STORY_TIME_CONFIG")
-        .output()
-        .unwrap();
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
-    assert!(
-        String::from_utf8_lossy(&result.stdout).contains("Manage story-time through Cartographer")
-    );
-    assert!(repository_root().join("backlog/ST-002.md").is_file());
-}

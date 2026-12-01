@@ -1,7 +1,6 @@
 // Jev (TypeSafe AI, System One) client. Zero dependencies; Node 20+ fetch.
 //
-// Contract follows the integration already proven in production at
-// Team-Teddy-Development/varsity-engine (lib/pdca/jev-client.ts):
+// Contract follows an integration already proven in production:
 //   POST https://api.typesafe.ai/v1/systemone  { state, model, questions }
 //   Authorization: Bearer <key>; redirects refused; strict response decoding;
 //   408/429/5xx/timeout/transport retried (3 attempts); 401/403 latch for the run;

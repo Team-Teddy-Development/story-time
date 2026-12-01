@@ -820,7 +820,7 @@ fn a_registry_with_an_unknown_forge_plain_http_or_a_repeated_prefix_is_refused_a
     );
 
     let plain_http = fixture.registry(
-        "\n[[repo]]\nkey = \"ops\"\nclone = \"http://192.168.1.56:30003/t/ops.git\"\nforge = \"gitea\"\nprefixes = [\"OP\"]\n",
+        "\n[[repo]]\nkey = \"ops\"\nclone = \"http://192.168.0.10:30003/t/ops.git\"\nforge = \"gitea\"\nprefixes = [\"OP\"]\n",
     );
     let (code, stderr) = fixture.refused(&args(&plain_http));
     assert_eq!(code, Some(2), "{stderr}");
