@@ -801,3 +801,42 @@ fn st166_an_unreadable_run_history_takes_the_all_path_and_posts_no_comment() {
     );
     assert_eq!(count(&r.calls(), "issue comment"), 0, "{}", r.calls());
 }
+
+/// ST-209: a card whose remote number is a pull request fails once, permanently, with a message
+/// that names the pull request; the merge comment is not attempted, so a token that cannot
+/// write to pull requests does not turn the run into a retryable failure.
+#[test]
+fn a_card_remote_that_names_a_pull_request_fails_once_and_gets_no_merge_comment() {
+    let r = Repo::github();
+    r.card("ST-001", "in-progress", Some(12));
+    let base = r.commit("base");
+    r.card("ST-001", "done", Some(12));
+    let merge = r.commit("Merge pull request #20");
+    r.last_success(&base);
+    r.pull(&merge, 20, "Stories: ST-001 (#12)");
+    common::respond(
+        &r.0,
+        "issue view 12 ",
+        0,
+        "{\"labels\":[],\"state\":\"OPEN\",\"url\":\"https://github.com/acme/shop/pull/12\"}\n",
+        "",
+    );
+    common::respond(
+        &r.0,
+        "issue comment 12",
+        1,
+        "",
+        "HTTP 403: Resource not accessible by integration",
+    );
+    let o = r.sync(&["--json"]);
+    let json = report(&o);
+    assert_eq!(o.status.code(), Some(0), "{json}");
+    let failed = json["failed"].as_array().unwrap();
+    assert_eq!(failed.len(), 1, "{json}");
+    assert_eq!(failed[0]["kind"], "permanent", "{json}");
+    let message = failed[0]["message"].as_str().unwrap_or_default();
+    assert!(message.contains("pull request"), "{json}");
+    assert!(!message.contains("transferred"), "{json}");
+    assert_eq!(count(&r.calls(), "issue comment"), 0, "{}", r.calls());
+    assert_eq!(count(&r.calls(), "issue edit"), 0, "{}", r.calls());
+}
