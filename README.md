@@ -9,6 +9,48 @@ The layout follows [tstack](https://github.com/t3dotgg/tstack) and
 job, call each other by name, and hand the deterministic parts to a tested
 script. Here the subject is the story lifecycle, from idea to accepted.
 
+## Quickstart
+
+One path from nothing to your first story. It needs no tracker account and no token.
+
+### Prerequisites
+
+- [git](https://git-scm.com/) and a git repository to keep the backlog in.
+- [Rust and Cargo](https://rustup.rs/) to build the `story` command. Node is not needed.
+
+### Steps
+
+Install `story` once, from a checkout of this repository:
+
+```bash
+cargo install --path native/story-push --locked
+```
+
+Then, in your own repository:
+
+```bash
+story init
+story new --title "Export invoices as CSV" --statement "As a billing admin, I want invoices exported as CSV, so that I can reconcile them." --ac "Given an invoice, when I export it, then a CSV row is written"
+story list
+```
+
+`story init` writes `.story-time/settings.json` with `tracker: files` and `sync: off`, so nothing leaves your machine. `story new` files the story in `backlog/ST-001.md`.
+
+### Success
+
+`story list` shows the draft you created:
+
+```
+ID      Status  Size  Title
+ST-001  draft   -     Export invoices as CSV
+```
+
+### Next
+
+- Use the skills from Claude Code or Codex: [Installer](#installer-claude-code-codex-or-both).
+- Mirror stories to GitHub, Gitea or Azure DevOps issues: [Pushing to GitHub, Gitea, and Azure DevOps](#pushing-to-github-gitea-and-azure-devops).
+- Serve the backlog to agents: [MCP server](#mcp-server).
+
 ## Skills
 
 | Skill | Say | What it does |
