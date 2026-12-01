@@ -18,7 +18,7 @@ use crate::{
     lint::{self, Severity},
     list, new_story, note,
     org_index::{OrgIndex, OrgRepo},
-    set, story_images, valid_id, Failure,
+    section_edit, set, story_images, valid_id, Failure,
 };
 use regex_lite::Regex;
 use serde_json::{json, Map, Value};
@@ -1533,8 +1533,8 @@ fn set_pairs(args: &Map<String, Value>) -> Vec<(String, String)> {
             .join(","),
         _ => String::new(),
     };
-    args["set"]
-        .as_object()
+    args.get("set")
+        .and_then(Value::as_object)
         .into_iter()
         .flatten()
         .map(|(key, value)| (key.clone(), raw(value)))
@@ -1630,11 +1630,22 @@ fn update_in(server: &Server, repo: &Repo, args: &Map<String, Value>) -> Result<
         let value = set::coerce(key, raw).map_err(|m| field_error("invalid_value", key, m))?;
         wanted.push((key.as_str(), value.unwrap_or(Js::Undefined)));
     }
-    let fields: Vec<String> = changes.iter().map(|(k, _)| k.clone()).collect();
+    let edits = section_pairs(args);
+    if changes.is_empty() && edits.is_empty() {
+        return Err(invalid("/set", "Give set, sections, or both.".into()));
+    }
+    let fields: Vec<String> = changes
+        .iter()
+        .map(|(k, _)| k.clone())
+        .chain(edits.iter().map(|(name, _)| name.clone()))
+        .collect();
     let (current, bytes) = repo.story(id)?;
     let before = sha(&bytes);
     if before != expected {
-        if wanted.iter().all(|(key, value)| current.get(key) == value) {
+        let sections_applied = edits.iter().all(|(name, text)| {
+            current.get("sections").get(name) == &Js::Str(text.trim_end().to_owned())
+        });
+        if sections_applied && wanted.iter().all(|(key, value)| current.get(key) == value) {
             return Ok(repo.written(
                 "story_update",
                 "already_applied",
@@ -1676,35 +1687,43 @@ fn update_in(server: &Server, repo: &Repo, args: &Map<String, Value>) -> Result<
             .collect();
         org.need(&current, &named)?;
     }
-    let change = set::apply(
-        &current,
-        &changes,
-        note,
-        false,
-        &repo.dir,
-        &repo.root.path,
-        org.as_ref().map(|org| &org.index),
-    )
-    .map_err(|refusal| match refusal {
-        set::Refusal::Immutable(key) => field_error(
-            "field_not_writable",
-            &key,
-            format!("Field \"{key}\" cannot be set through MCP."),
-        ),
-        set::Refusal::Invalid(message) => fail("invalid_value", &message),
-        set::Refusal::NotReady(findings) => ToolError {
-            code: "lifecycle_refused",
-            message: format!("{id} is not ready."),
-            details: json!({
-                "id": id,
-                "findings": findings
-                    .iter()
-                    .map(|f| json!({"rule": f.rule, "message": f.message}))
-                    .collect::<Vec<_>>(),
-            }),
-        },
-        set::Refusal::Other(message) => repo.malformed(&message),
-    })?;
+    let change = if changes.is_empty() {
+        set::Change {
+            story: current.clone(),
+            line: String::new(),
+        }
+    } else {
+        set::apply(
+            &current,
+            &changes,
+            note,
+            false,
+            &repo.dir,
+            &repo.root.path,
+            org.as_ref().map(|org| &org.index),
+        )
+        .map_err(|refusal| match refusal {
+            set::Refusal::Immutable(key) => field_error(
+                "field_not_writable",
+                &key,
+                format!("Field \"{key}\" cannot be set through MCP."),
+            ),
+            set::Refusal::Invalid(message) => fail("invalid_value", &message),
+            set::Refusal::NotReady(findings) => ToolError {
+                code: "lifecycle_refused",
+                message: format!("{id} is not ready."),
+                details: json!({
+                    "id": id,
+                    "findings": findings
+                        .iter()
+                        .map(|f| json!({"rule": f.rule, "message": f.message}))
+                        .collect::<Vec<_>>(),
+                }),
+            },
+            set::Refusal::Other(message) => repo.malformed(&message),
+        })?
+    };
+    let change = with_sections(change, &edits, note)?;
     let done = |s: &Js| s.get("status").string() == "done";
     let unblocked = if done(&change.story) && !done(&current) {
         crate::blocked::unblocked(&repo.stories()?.0, id)
@@ -1723,6 +1742,56 @@ fn update_in(server: &Server, repo: &Repo, args: &Map<String, Value>) -> Result<
     );
     repo.save_unblocked(&unblocked, &mut result)?;
     Ok(result)
+}
+
+/// The `sections` argument of `story_update` (ST-208): section name and replacement text.
+fn section_pairs(args: &Map<String, Value>) -> Vec<(String, String)> {
+    args.get("sections")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .map(|(name, text)| (name.clone(), text.as_str().unwrap_or_default().to_owned()))
+        .collect()
+}
+
+/// `change` with the named sections replaced (ST-208, ST-178). A field change keeps its own
+/// changelog line; the sections add one more that names them.
+fn with_sections(
+    change: set::Change,
+    edits: &[(String, String)],
+    note: Option<&str>,
+) -> Result<set::Change, ToolError> {
+    if edits.is_empty() {
+        return Ok(change);
+    }
+    let note = if change.line.is_empty() { note } else { None };
+    let date = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let (story, line) = section_edit::replace(&change.story, edits, note, &date).map_err(
+        |refusal| match refusal {
+            section_edit::Refusal::NotWritable(name) => field_error(
+                "field_not_writable",
+                &name,
+                format!(
+                    "Section \"{name}\" cannot be written through MCP. Writable: {}.",
+                    section_edit::WRITABLE.join(", ")
+                ),
+            ),
+            section_edit::Refusal::Invalid(name, why) => {
+                field_error("invalid_value", &name, format!("Section \"{name}\": {why}"))
+            }
+            section_edit::Refusal::Closed(status) => ToolError {
+                code: "lifecycle_refused",
+                message: format!("The story is {status}; its sections are not edited."),
+                details: json!({ "status": status }),
+            },
+        },
+    )?;
+    let line = if change.line.is_empty() {
+        line
+    } else {
+        format!("{}; {line}", change.line)
+    };
+    Ok(set::Change { story, line })
 }
 
 /// What `story-accept` leaves behind that a story still lacks: every criterion checkbox ticked
@@ -2116,6 +2185,8 @@ enum Kind {
     NonEmpty(usize),
     Sha256,
     Changes,
+    /// Section name to replacement text (ST-208); `section_edit` checks the names.
+    Sections,
     EvidenceEntries,
     UnblockEntries,
     Proposals,
@@ -2151,6 +2222,12 @@ impl Kind {
                     "type": ["string", "number", "array", "null"],
                     "items": {"type": "string"},
                 },
+            }),
+            Kind::Sections => json!({
+                "type": "object",
+                "minProperties": 1,
+                "maxProperties": 6,
+                "additionalProperties": {"type": "string", "maxLength": 20000},
             }),
             Kind::Proposals => json!({
                 "type": "array",
@@ -2241,6 +2318,12 @@ impl Kind {
                         Value::Array(items) => items.iter().all(Value::is_string),
                         _ => matches!(v, Value::String(_) | Value::Number(_) | Value::Null),
                     })
+            }
+            (Kind::Sections, Value::Object(sections)) => {
+                (1..=6).contains(&sections.len())
+                    && sections
+                        .values()
+                        .all(|v| v.as_str().is_some_and(|t| t.chars().count() <= 20000))
             }
             (Kind::Proposals, Value::Array(entries)) => {
                 let text = |v: Option<&Value>, min: usize, max: usize| {
@@ -2570,7 +2653,7 @@ const TOOLS: [Tool; 17] = [
             idempotent: true,
             open_world: false,
         },
-        description: "Set story fields as `story set` does, given the SHA-256 from story_show. Refuses status=done until every criterion is ticked and ## Evidence is filled, as story-accept leaves it. Writes the local file only; publish.next names the push step.",
+        description: "Set story fields as `story set` does, and replace named sections (Story, Acceptance Criteria, Test Plan, Out of Scope, Notes, To plan), given the SHA-256 from story_show. Refuses status=done until every criterion is ticked and ## Evidence is filled, as story-accept leaves it. Writes the local file only; publish.next names the push step.",
         fields: &[
             REPOSITORY,
             ID,
@@ -2580,11 +2663,15 @@ const TOOLS: [Tool; 17] = [
                 kind: Kind::Changes,
             },
             Field {
+                name: "sections",
+                kind: Kind::Sections,
+            },
+            Field {
                 name: "note",
                 kind: Kind::Text(500),
             },
         ],
-        required: &["id", "expected_sha256", "set"],
+        required: &["id", "expected_sha256"],
         output: write_schema,
         run: story_update,
     },

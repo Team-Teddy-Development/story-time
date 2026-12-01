@@ -1090,10 +1090,12 @@ fn without_write_no_write_tool_is_listed_and_a_write_call_is_an_unknown_tool() {
     let update = tools.iter().find(|t| t["name"] == "story_update").unwrap();
     assert_eq!(update["annotations"]["destructiveHint"], true);
     assert_eq!(update["annotations"]["idempotentHint"], true);
+    // ST-208: `set`, `sections`, or both; update_in refuses a call with neither.
     assert_eq!(
         update["inputSchema"]["required"],
-        json!(["id", "expected_sha256", "set"])
+        json!(["id", "expected_sha256"])
     );
+    assert!(update["inputSchema"]["properties"]["sections"].is_object());
     let note = tools.iter().find(|t| t["name"] == "story_note").unwrap();
     assert_eq!(note["annotations"]["idempotentHint"], false);
     let create = tools.iter().find(|t| t["name"] == "story_create").unwrap();
@@ -1421,6 +1423,105 @@ fn story_accept_reads_an_indented_note_as_part_of_the_criterion_above_it() {
         saved.contains("- [x] Given one, when run, then it passes\n  - Note: the run uses the fixture.\n- [x] Given two"),
         "{saved}"
     );
+    server.finish();
+}
+
+/// ST-208: story_update replaces named sections under the expected sha256, and names them in
+/// one changelog line. Changelog and Evidence are never writable.
+#[test]
+fn story_update_replaces_named_sections_and_names_them_in_the_changelog() {
+    let fixture = Fixture::new().with_stories(1);
+    fixture.write(
+        "backlog/ST-009.md",
+        &format!(
+            "{}\n## Notes\nOld note.\n\n## Changelog\n- 2026-11-14 created\n",
+            accepting("story", "- [ ] Given one, when run, then it passes", None)
+                .replace("status: in-progress", "status: refined")
+        ),
+    );
+    let before = sha256(&fixture, "ST-009");
+    let mut server = fixture.writer();
+    let schemas = output_schemas(&mut server);
+    let criteria =
+        "- [ ] Given two, when run, then it passes\n- [ ] Given three, when run, then it passes";
+    let result = server.tool(
+        "story_update",
+        json!({"id": "ST-009", "expected_sha256": before, "sections": {
+            "Acceptance Criteria": criteria,
+            "Notes": "New note.",
+        }}),
+    );
+    let content = structured(&result).clone();
+    conforms(&schemas["story_update"], &content, "story_update").unwrap();
+    assert_eq!(content["status"], "updated", "{result}");
+    assert_eq!(
+        content["audit"]["fields"],
+        json!(["Acceptance Criteria", "Notes"])
+    );
+    assert_eq!(
+        content["audit"]["changelog"],
+        "edited sections Acceptance Criteria, Notes"
+    );
+    let shown = structured(&server.tool("story_show", json!({"id": "ST-009"}))).clone();
+    let body = |heading: &str| {
+        shown["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["heading"] == heading)
+            .map(|s| s["body"].clone())
+            .unwrap_or(Value::Null)
+    };
+    assert_eq!(body("Acceptance Criteria"), criteria, "{shown}");
+    assert_eq!(body("Notes"), "New note.", "{shown}");
+    let saved = fixture.read("backlog/ST-009.md");
+    assert!(
+        saved
+            .trim_end()
+            .ends_with("edited sections Acceptance Criteria, Notes"),
+        "the entry is appended last: {saved}"
+    );
+    assert!(
+        saved.contains("updated: 2026-11-14\n"),
+        "metadata is kept: {saved}"
+    );
+
+    let after = sha256(&fixture, "ST-009");
+    for (args, code) in [
+        (
+            json!({"id": "ST-009", "expected_sha256": before, "sections": {"Notes": "Stale."}}),
+            "conflict",
+        ),
+        (
+            json!({"id": "ST-009", "expected_sha256": after, "sections": {"Changelog": "- rewritten"}}),
+            "field_not_writable",
+        ),
+        (
+            json!({"id": "ST-009", "expected_sha256": after, "sections": {"Evidence": "Proof."}}),
+            "field_not_writable",
+        ),
+        (
+            json!({"id": "ST-009", "expected_sha256": after, "sections": {"Notes": "  "}}),
+            "invalid_value",
+        ),
+        (
+            json!({"id": "ST-009", "expected_sha256": after, "sections": {"Acceptance Criteria": "Just prose."}}),
+            "invalid_value",
+        ),
+        (
+            json!({"id": "ST-009", "expected_sha256": after, "sections": {"Notes": "One\n## Changelog\n- forged"}}),
+            "invalid_value",
+        ),
+        (
+            json!({"id": "ST-009", "expected_sha256": after}),
+            "invalid_argument",
+        ),
+    ] {
+        let snapshot = fixture.snapshot();
+        let refused = server.tool("story_update", args.clone());
+        assert_eq!(tool_error(&refused)["code"], code, "{args}: {refused}");
+        assert_eq!(fixture.snapshot(), snapshot, "{args} changed a file");
+    }
     server.finish();
 }
 

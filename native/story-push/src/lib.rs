@@ -34,6 +34,7 @@ pub mod pr_plan;
 pub mod rank;
 pub(crate) mod refined;
 pub mod secret;
+mod section_edit;
 pub mod set;
 pub mod show;
 pub mod skill_install;

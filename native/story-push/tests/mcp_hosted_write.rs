@@ -1203,6 +1203,123 @@ mod edit_criteria {
     }
 }
 
+// ST-178: Test Plan and Out of Scope through hosted Story Time, as a reviewed pull request.
+mod edit_sections {
+    use super::*;
+
+    const TOOL: &str = "story_update";
+
+    /// A refined story whose frontmatter is already in the order the server writes it.
+    fn refined(id: &str) -> String {
+        story(id, "Schema", "remote: 12\n")
+            .replace("status: draft", "status: refined")
+            .replace("remote: 12\ndepends_on: []\n", "depends_on: []\nremote: 12\n")
+            + "\n## Out of Scope\n- PDF export\n\n## Changelog\n- 2026-11-15 created\n- 2026-11-16 set status=refined\n"
+    }
+
+    #[test]
+    fn sections_are_added_and_replaced_in_one_proposal_with_one_changelog_line() {
+        let fixture = Fixture::new();
+        fixture.write("VC-108", &refined("VC-108"));
+        let main = fixture.commit("Refine VC-108");
+        let before_text = fixture.file("main", "VC-108");
+        let server = fixture.serve();
+        let expected = server.show("VC-108")["sha256"].clone();
+        let proposed = server.ok(
+            WRITER,
+            TOOL,
+            json!({"id": "VC-108", "expected_sha256": expected, "sections": {
+                "Test Plan": "- RED: cargo test export",
+                "Out of Scope": "- PDF and XLSX export",
+            }}),
+        );
+        assert_eq!(proposed["state"], "proposed", "{proposed}");
+        assert_eq!(fixture.head("main").as_deref(), Some(main.as_str()));
+        assert_eq!(
+            server.show("VC-108")["sha256"],
+            expected,
+            "main is unchanged"
+        );
+
+        let after_text = fixture.file("story-time/VC-108", "VC-108");
+        let expected_text = before_text
+            .replace("- PDF export", "- PDF and XLSX export")
+            .replace(
+                "\n## Out of Scope",
+                "\n## Test Plan\n- RED: cargo test export\n\n## Out of Scope",
+            );
+        let mut lines: Vec<&str> = after_text.lines().collect();
+        let entry = lines.pop().unwrap();
+        assert!(
+            entry.ends_with(" edited sections Out of Scope, Test Plan")
+                || entry.ends_with(" edited sections Test Plan, Out of Scope"),
+            "{after_text}"
+        );
+        assert_eq!(lines.join("\n"), expected_text, "only the sections change");
+        assert_eq!(fixture.stub.pulls().len(), 1);
+    }
+
+    #[test]
+    fn a_stale_sha_against_a_newer_proposal_is_a_conflict_that_keeps_its_edits() {
+        let fixture = Fixture::new();
+        fixture.write("VC-108", &refined("VC-108"));
+        let main = fixture.commit("Refine VC-108");
+        let server = fixture.serve();
+        let first = server.show("VC-108")["sha256"].clone();
+        let proposed = server.ok(
+            WRITER,
+            TOOL,
+            json!({"id": "VC-108", "expected_sha256": first, "sections": {"Test Plan": "- RED: first"}}),
+        );
+        assert_eq!(proposed["state"], "proposed", "{proposed}");
+        let head = fixture.head("story-time/VC-108").unwrap();
+        let pending = fixture.file("story-time/VC-108", "VC-108");
+        let stale = server.call(
+            WRITER,
+            TOOL,
+            json!({"id": "VC-108", "expected_sha256": first, "sections": {"Test Plan": "- RED: second"}}),
+        );
+        assert_eq!(stale["error"]["code"], "conflict", "{stale}");
+        assert_eq!(fixture.head("story-time/VC-108").unwrap(), head);
+        assert_eq!(fixture.file("story-time/VC-108", "VC-108"), pending);
+        assert_eq!(fixture.head("main").as_deref(), Some(main.as_str()));
+        assert_eq!(fixture.stub.pulls().len(), 1);
+    }
+
+    #[test]
+    fn unsupported_sections_empty_text_and_closed_stories_are_refused_and_change_nothing() {
+        let fixture = Fixture::new();
+        fixture.write("VC-108", &refined("VC-108"));
+        fixture.write(
+            "VC-201",
+            &refined("VC-201").replace("status: refined", "status: done"),
+        );
+        let main = fixture.commit("Stories");
+        let server = fixture.serve();
+        let sha = |id: &str| server.show(id)["sha256"].clone();
+        for (id, sections, code) in [
+            (
+                "VC-108",
+                json!({"Changelog": "- forged"}),
+                "field_not_writable",
+            ),
+            ("VC-108", json!({"Pricing": "Free"}), "field_not_writable"),
+            ("VC-108", json!({"Test Plan": ""}), "invalid_value"),
+            ("VC-201", json!({"Test Plan": "- RED"}), "lifecycle_refused"),
+        ] {
+            let result = server.call(
+                WRITER,
+                TOOL,
+                json!({"id": id, "expected_sha256": sha(id), "sections": sections}),
+            );
+            assert_eq!(result["error"]["code"], code, "{id} {sections}: {result}");
+            assert!(fixture.stub.pulls().is_empty());
+            assert!(fixture.head(&format!("story-time/{id}")).is_none());
+            assert_eq!(fixture.head("main").as_deref(), Some(main.as_str()));
+        }
+    }
+}
+
 /// ST-226 (#374): a write fails with the error of an unavailable repository only when its
 /// story needs that repository. A link the write adds counts, so the server never proposes a
 /// link that it could not check.
