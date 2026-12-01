@@ -53,6 +53,8 @@ jobs:
           /tmp/story-policy-tests
           rustc --edition=2021 --test test/story-policy-contract.rs -o /tmp/story-policy-contract
           /tmp/story-policy-contract
+          rustc --edition=2021 -D warnings --test test/private-references.rs -o /tmp/private-references
+          /tmp/private-references
   native-push:
     runs-on: ubuntu-latest
     steps:
