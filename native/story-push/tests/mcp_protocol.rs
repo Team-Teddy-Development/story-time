@@ -1390,6 +1390,41 @@ fn story_accept_records_evidence_and_preserves_criterion_wording() {
 }
 
 #[test]
+fn story_accept_reads_an_indented_note_as_part_of_the_criterion_above_it() {
+    let fixture = Fixture::new().with_stories(1);
+    let criteria = "- [ ] Given one, when run, then it passes\n  - Note: the run uses the fixture.\n- [ ] Given two, when run, then it passes";
+    fixture.write(
+        "backlog/ST-009.md",
+        &format!(
+            "{}\n## Changelog\n- 2026-11-14 set status=in-progress\n",
+            accepting("story", criteria, None)
+        ),
+    );
+    let lint = fixture.cli(&["lint", "ST-009", "--json"]);
+    assert!(
+        !lint.to_string().contains("checkbox"),
+        "the note is not a criterion without a checkbox: {lint}"
+    );
+    let before = sha256(&fixture, "ST-009");
+    let mut server = fixture.writer();
+    let result = server.tool(
+        "story_accept",
+        json!({"id": "ST-009", "expected_sha256": before, "evidence": [
+            {"criterion": 1, "evidence": "First integration test passed."},
+            {"criterion": 2, "evidence": "Second integration test passed."}
+        ]}),
+    );
+    let content = structured(&result);
+    assert_eq!(content["story"]["status"], "done", "{result}");
+    let saved = fixture.read("backlog/ST-009.md");
+    assert!(
+        saved.contains("- [x] Given one, when run, then it passes\n  - Note: the run uses the fixture.\n- [x] Given two"),
+        "{saved}"
+    );
+    server.finish();
+}
+
+#[test]
 fn story_note_appends_what_story_note_appends_and_a_stale_hash_is_a_conflict() {
     let by_cli = Fixture::new().with_stories(2);
     let by_mcp = Fixture::new().with_stories(2);

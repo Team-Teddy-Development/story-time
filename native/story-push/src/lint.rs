@@ -6,6 +6,7 @@
 
 use crate::{
     config::{self, Flags},
+    criterion_level,
     lenient_story::{lines, trim, Js},
     list,
     org_index::{prefix_of, OrgIndex, Resolved},
@@ -245,20 +246,39 @@ pub(crate) fn criteria(s: &Js) -> Vec<(Option<bool>, String)> {
         },
         v => v.string(),
     };
-    lines(&raw)
+    let items: Vec<&str> = lines(&raw)
         .into_iter()
+        .filter(|line| LIST_ITEM.is_match(line))
+        .collect();
+    let base = criterion_level::base(items.iter().copied());
+    items
+        .into_iter()
+        .filter(|line| criterion_level::indent(line) == base)
         .filter_map(|line| LIST_ITEM.captures(line))
         .map(|m| (m.get(1).map(|b| b.as_str() != " "), trim(&m[2]).to_owned()))
         .collect()
 }
 
+/// A line without its line ending.
+fn bare(line: &str) -> &str {
+    line.strip_suffix('\n')
+        .map_or(line, |s| s.strip_suffix('\r').unwrap_or(s))
+}
+
 pub(crate) fn tick_criteria(raw: &str) -> Option<String> {
     let mut ticked = raw.to_owned();
     let mut offset = 0;
+    let base = criterion_level::base(
+        raw.split_inclusive('\n')
+            .map(bare)
+            .filter(|line| LIST_ITEM.is_match(line)),
+    );
     for line in raw.split_inclusive('\n') {
-        let text = line
-            .strip_suffix('\n')
-            .map_or(line, |s| s.strip_suffix('\r').unwrap_or(s));
+        let text = bare(line);
+        if criterion_level::indent(text) != base {
+            offset += line.len();
+            continue;
+        }
         if let Some(matched) = LIST_ITEM.captures(text) {
             let checkbox = matched.get(1)?;
             if checkbox.as_str() == " " {
@@ -890,4 +910,25 @@ pub(crate) fn refined_stale_days(settings: &serde_json::Value) -> Option<u64> {
     settings["team"]["refinedStaleDays"]
         .as_f64()
         .map(|n| n as u64)
+}
+
+#[cfg(test)]
+mod criteria_tests {
+    use super::*;
+
+    #[test]
+    fn an_indented_note_belongs_to_the_criterion_above_it() {
+        let raw = "- [ ] Given one\n  - Note: about one\n- [x] Given two\n";
+        let ticked = tick_criteria(raw).expect("every criterion has a checkbox");
+        assert_eq!(
+            ticked,
+            "- [x] Given one\n  - Note: about one\n- [x] Given two\n"
+        );
+        let indented = "  - [ ] Given one\n  - [ ] Given two";
+        assert_eq!(
+            tick_criteria(indented).as_deref(),
+            Some("  - [x] Given one\n  - [x] Given two")
+        );
+        assert_eq!(tick_criteria("- [ ] Given one\n- no box"), None);
+    }
 }

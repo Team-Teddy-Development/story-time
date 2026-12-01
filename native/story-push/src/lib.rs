@@ -5,6 +5,7 @@ mod blocked;
 pub mod burndown;
 mod check_pr;
 pub mod config;
+mod criterion_level;
 pub mod estimates;
 pub mod export;
 mod fingerprint;
