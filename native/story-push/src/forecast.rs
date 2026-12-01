@@ -10,8 +10,12 @@ use serde_json::{json, Value};
 
 const USAGE: &str = "Usage: story forecast (--sprint YYYY-Snn | --epic ID | --ids A,B) [--today YYYY-MM-DD] [--seed N] [--json]";
 const SOURCE: &str = "closed-sprint velocity from changelog `set sprint=`, `set size=` and `set status=` lines in the backlog story files, day resolution, with sprint dates from settings team.sprintAnchor and team.sprints";
-const DEFINITION: &str = "dates by which 50% and 85% of 10,000 simulated runs finish the remaining points; each run draws one closed-sprint velocity, with replacement, per future sprint, the sprint holding --today counting only its share of calendar days after --today; a run's date is the end of the sprint where its draws reach the remaining points; a percentile is the nearest-rank run (the 5,000th and 8,500th of 10,000)";
+const DEFINITION: &str = "dates by which 50% and 85% of 10,000 simulated runs finish the remaining points; each run draws one closed-sprint velocity, with replacement, per future sprint, the sprint holding --today counting only its share of calendar days after --today; a run's date is the end of the sprint where its draws reach the remaining points; a percentile is the nearest-rank run (the 5,000th and 8,500th of 10,000); with fewer than 3 closed sprints (sample_source daily_throughput) each run instead draws, per calendar day after --today, the points done on one of the 28 days to --today";
 const SAMPLE_SOURCE: &str = "closed-sprint velocity";
+/// ST-204: with fewer than [`MIN_SPRINTS`] closed sprints, runs draw a day's done points.
+const DAILY_SOURCE: &str = "daily_throughput";
+const DAILY_WINDOW: i64 = 28;
+const DAILY_HORIZON: i64 = 3650;
 const RUNS: usize = 10_000;
 const DEFAULT_SEED: u64 = 1;
 const MIN_SPRINTS: usize = 3;
@@ -122,6 +126,38 @@ pub(crate) fn nearest_rank<T>(sorted: &[T], percentile: usize) -> &T {
 /// A draw of one closed-sprint velocity, with replacement.
 pub(crate) fn velocity_sample(points: &[f64]) -> impl FnMut(&mut SplitMix64) -> f64 + '_ {
     move |rng| points[rng.below(points.len() as u64) as usize]
+}
+
+/// Points done on each of the `DAILY_WINDOW` days to `today`, oldest first (ST-204). A story
+/// counts on the day it reached done, with its points as sized that day; one with no size then
+/// adds nothing.
+pub(crate) fn daily_throughput(stories: &[History], today: NaiveDate) -> Vec<f64> {
+    let first = today - chrono::Duration::days(DAILY_WINDOW - 1);
+    let mut days = vec![0.0; DAILY_WINDOW as usize];
+    for story in stories.iter().filter(|s| s.gap.is_none()) {
+        let mut previous: Option<&str> = None;
+        for (date, status) in &story.log.status {
+            let reached = status == "done" && previous != Some("done");
+            previous = Some(status.as_str());
+            if !reached || *date < first || *date > today {
+                continue;
+            }
+            if let Some(points) = sprint::points_at(&story.log, *date) {
+                days[(*date - first).num_days() as usize] += points;
+            }
+        }
+    }
+    days
+}
+
+/// One draw per calendar day after `today`, up to `DAILY_HORIZON` days.
+fn days_ahead(today: NaiveDate) -> Vec<Ahead> {
+    (1..=DAILY_HORIZON)
+        .map(|i| Ahead {
+            end: today + chrono::Duration::days(i),
+            share: 1.0,
+        })
+        .collect()
 }
 
 enum Target {
@@ -309,17 +345,27 @@ pub fn run(args: &[String]) -> Result<String, Failure> {
     let (closed, _) = metrics::closed_velocities(&stories, Some(&calendar), today);
     let points: Vec<f64> = closed.iter().map(|(_, p)| *p).collect();
 
-    let rows = if points.len() < MIN_SPRINTS {
+    let daily = points.len() < MIN_SPRINTS;
+    let samples = if daily {
+        daily_throughput(&stories, today)
+    } else {
+        points.clone()
+    };
+    let rows = if daily && samples.iter().sum::<f64>() <= EPSILON {
         let plural = if points.len() == 1 { "" } else { "s" };
         let reason = format!(
-            "{} closed sprint{plural} with known points; the forecast needs at least {MIN_SPRINTS}",
+            "{} closed sprint{plural} with known points, fewer than {MIN_SPRINTS}, and no done points in the {DAILY_WINDOW} days to {today}",
             points.len()
         );
         unknown_rows(&reason)
     } else if scope.remaining <= EPSILON && !scope.unknown.is_empty() {
         unknown_rows("no sized points remain in the target, so there is nothing to forecast")
     } else {
-        let ahead = sprints_ahead(&calendar, today);
+        let ahead = if daily {
+            days_ahead(today)
+        } else {
+            sprints_ahead(&calendar, today)
+        };
         let mut rng = SplitMix64::new(seed);
         let runs = simulate(
             scope.remaining,
@@ -327,7 +373,7 @@ pub fn run(args: &[String]) -> Result<String, Failure> {
             &ahead,
             RUNS,
             &mut rng,
-            velocity_sample(&points),
+            velocity_sample(&samples),
         );
         PERCENTILES
             .iter()
@@ -341,7 +387,11 @@ pub fn run(args: &[String]) -> Result<String, Failure> {
             .collect()
     };
 
-    let window_start = closed.first().map_or(today, |(s, _)| s.start);
+    let window_start = if daily {
+        today - chrono::Duration::days(DAILY_WINDOW - 1)
+    } else {
+        closed.first().map_or(today, |(s, _)| s.start)
+    };
     let report = json!({
         "metric": "forecast",
         "units": "date",
@@ -355,8 +405,8 @@ pub fn run(args: &[String]) -> Result<String, Failure> {
         },
         "today": today.to_string(),
         "remaining_points": number(scope.remaining),
-        "sample_source": SAMPLE_SOURCE,
-        "sample_count": points.len(),
+        "sample_source": if daily { DAILY_SOURCE } else { SAMPLE_SOURCE },
+        "sample_count": samples.len(),
         "runs": RUNS,
         "seed": seed,
         "rows": rows,

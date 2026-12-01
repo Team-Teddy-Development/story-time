@@ -517,3 +517,41 @@ fn lint_reports_a_malformed_sprint_and_ignores_a_valid_or_absent_one() {
     assert!(rules(&write("sprint: 2026-S23\n")).is_empty());
     assert!(rules(&write("")).is_empty());
 }
+
+#[test]
+fn a_story_sized_at_creation_counts_its_points_when_done_in_a_sprint() {
+    let p = Project::dated();
+    let out = p.run(&[
+        "new",
+        "--title",
+        "Sized at creation",
+        "--statement",
+        "As a lead, I want sized stories counted, so that velocity is right.",
+        "--ac",
+        "Given a size at creation, when the story is done, then its points count",
+        "--size",
+        "3",
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let path = p.0.join("backlog/ST-001.md");
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let written = fs::read_to_string(&path).unwrap();
+    assert!(
+        written.contains(&format!("- {today} created\n- {today} set size=3\n")),
+        "story new logs the size it sets: {written}"
+    );
+    let backdated = written
+        .replace(&today, "2026-01-02")
+        .replace("status: draft", "status: done")
+        .replace(
+            "set size=3\n",
+            "set size=3\n- 2026-01-02 set sprint=2026-S01\n- 2026-01-09 set status=done\n",
+        );
+    fs::write(&path, backdated).unwrap();
+    let v = velocity(&p.metrics("2026-01-16")).clone();
+    assert_eq!(v["sprints"][0]["completed_points"], 3, "{v}");
+}

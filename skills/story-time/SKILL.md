@@ -26,7 +26,7 @@ local `story` CLI:
 - An edit does not change your checkout. The server commits it to the branch
   `story-time/<ID>` of that repository and opens a pull request. The result
   gives `pr_url`. After that, `story_show` gives the edit under `proposed`.
-- Give `story_update`, `story_note` and `story_edit_criteria` the `sha256` that `story_show` returned. On `conflict`, read the story again and repeat the edit.
+- Give `story_update`, `story_note` and `story_edit_criteria` the `sha256` that `story_show` returned. On `conflict`, read the story again and repeat the edit. Write Test Plan, Out of Scope, Notes or criteria with `story_update` `sections`, not a git push.
 - To change a story's criteria through hosted Story Time, use `story_edit_criteria` with one Given/When/Then line per criterion. It replaces only the Acceptance Criteria section and appends one changelog line, and refuses a story that is done, split or archived. On a registry server it proposes the change as a pull request, like the other writes.
 
 Use the local `story` CLI in these cases:
@@ -130,7 +130,7 @@ part of either Rust push execution path.
 | `story show <id>` | Print one story. Native Rust; read-only |
 | `story metrics --from YYYY-MM-DD --to YYYY-MM-DD [--json]` | Throughput, WIP, cycle time and velocity for a window from changelog events, with gaps `unknown`. Native Rust; read-only |
 | `story sprint show <YYYY-Snn> [--json]` | A sprint's dates, committed set with points, dated adds and drops, and done set, from changelog events. Native Rust; read-only |
-| `story burndown --sprint <YYYY-Snn> [--today YYYY-MM-DD] [--json]` | Remaining points per day for a sprint: scope, remaining, the ideal line, weekends and today, with unsized stories `unknown`. Native Rust; read-only |
+| `story burndown --sprint <YYYY-Snn> [--today YYYY-MM-DD] [--json \| --svg]` | Remaining points per day for a sprint: scope, remaining, the ideal line, weekends and today, with unsized stories `unknown`; `--svg` prints a static 640x320 chart to paste in a PR or issue. Native Rust; read-only |
 | `story burnup (--epic ID \| --ids A,B) --from YYYY-MM-DD --to YYYY-MM-DD [--json]` | Cumulative points done against scope for an epic or a set of stories. Native Rust; read-only |
 | `story forecast (--sprint ID \| --epic ID \| --ids A,B) [--today D] [--seed N] [--json]` | 50% and 85% completion dates from 10,000 seeded runs over closed-sprint velocity; fewer than 3 closed sprints and unsized stories stay `unknown`. Native Rust; read-only |
 | `story check-pr [--body-file F] [--json]` | Check a PR's `Stories:` line, acceptance, and closing keywords (CI). Reads `PR_BODY`, `IS_INCIDENT`, `STORY_ACCEPTANCE`, `REPO`. Native Rust; read-only |

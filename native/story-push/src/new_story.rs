@@ -96,7 +96,7 @@ pub(crate) fn create(
             sections.push(("Acceptance Criteria".into(), text(&bullets)));
         }
     }
-    sections.push(("Changelog".into(), text(&format!("- {date} created"))));
+    sections.push(("Changelog".into(), text(&changelog(flags, date))));
 
     let mut taken = (floor, String::new());
     for _ in 0..attempts {
@@ -128,6 +128,17 @@ pub(crate) fn create(
         }
     }
     Err(CreateError::Taken(taken.1))
+}
+
+/// The first changelog lines. A size set at creation logs `set size=N`, as `story set` does, so
+/// velocity counts the story's points (ST-206).
+fn changelog(flags: &Flags, date: &str) -> String {
+    let mut log = format!("- {date} created");
+    if let Some(size) = flags.value("size") {
+        let size = js_number::to_string(js_number::string_to_number(size));
+        log.push_str(&format!("\n- {date} set size={size}"));
+    }
+    log
 }
 
 fn draft(

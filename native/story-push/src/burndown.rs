@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 const BURNDOWN_USAGE: &str =
-    "Usage: story burndown --sprint <YYYY-Snn> [--today YYYY-MM-DD] [--json]";
+    "Usage: story burndown --sprint <YYYY-Snn> [--today YYYY-MM-DD] [--json | --svg]";
 const BURNUP_USAGE: &str =
     "Usage: story burnup (--epic ID | --ids A,B) --from YYYY-MM-DD --to YYYY-MM-DD [--json]";
 const SPRINT_SOURCE: &str = "changelog `set sprint=`, `set size=` and `set status=` lines in the backlog story files, day resolution, with sprint dates from settings team.sprintAnchor and team.sprints";
@@ -57,6 +57,12 @@ pub fn run_burndown(args: &[String]) -> Result<String, Failure> {
             BURNDOWN_USAGE,
         ));
     }
+    if flags.has("svg") && flags.has("json") {
+        return Err(usage(
+            "--svg and --json cannot be combined.",
+            BURNDOWN_USAGE,
+        ));
+    }
     let given = date_flag(&flags, "today", BURNDOWN_USAGE)?;
     let loaded = config::load(flags.value("config"))?;
     let settings =
@@ -75,6 +81,9 @@ pub fn run_burndown(args: &[String]) -> Result<String, Failure> {
     let dir = list::backlog_dir(flags.value("dir"), &loaded.root, &settings)?;
     let stories = metrics::histories(&dir)?;
     let report = burndown(&stories, &calendar, &sprint, today);
+    if flags.has("svg") {
+        return Ok(crate::burndown_svg::render(&report));
+    }
     Ok(render(&report, &flags, burndown_text))
 }
 

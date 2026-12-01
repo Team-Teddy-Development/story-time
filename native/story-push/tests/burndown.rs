@@ -505,3 +505,73 @@ fn burnup_stops_counting_a_story_done_after_it_is_reopened() {
         .collect();
     assert_eq!(done, [json!(0), json!(3), json!(3), json!(0), json!(0)]);
 }
+
+/// ST-202: `--svg` prints one static chart: a 640 by 320 view, a remaining line with a point per
+/// day up to today, an ideal line with a point per day, and no script.
+#[test]
+fn svg_draws_one_static_chart_with_a_point_per_day() {
+    let p = Project::new();
+    p.story(
+        "ST-001",
+        "",
+        &[
+            "2026-11-01 set size=5, sprint=2026-S01",
+            "2026-11-06 set status=done",
+        ],
+    )
+    .story("ST-002", "", &["2026-11-01 set size=3, sprint=2026-S01"]);
+    let out = p.run(&[
+        "burndown",
+        "--sprint",
+        "2026-S01",
+        "--today",
+        "2026-11-15",
+        "--svg",
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let svg = String::from_utf8(out.stdout).unwrap();
+    let svg = svg.trim();
+    assert!(svg.starts_with("<svg ") && svg.ends_with("</svg>"), "{svg}");
+    assert_eq!(svg.matches("<svg").count(), 1, "{svg}");
+    assert!(svg.contains(r#"viewBox="0 0 640 320""#), "{svg}");
+    assert!(!svg.to_lowercase().contains("<script"), "{svg}");
+    let lines: Vec<&str> = svg
+        .match_indices("<polyline")
+        .map(|(i, _)| &svg[i..])
+        .collect();
+    assert_eq!(lines.len(), 2, "{svg}");
+    let points = |class: &str| -> usize {
+        let line = lines
+            .iter()
+            .find(|l| l[..l.find("/>").unwrap()].contains(&format!(r#"class="{class}""#)))
+            .unwrap_or_else(|| panic!("no {class} line: {svg}"));
+        let start = line.find(r#"points=""#).unwrap() + 8;
+        line[start..start + line[start..].find('"').unwrap()]
+            .split_whitespace()
+            .count()
+    };
+    assert_eq!(points("remaining"), 14, "{svg}");
+    assert_eq!(points("ideal"), 14, "{svg}");
+
+    let mid = p.run(&[
+        "burndown",
+        "--sprint",
+        "2026-S01",
+        "--today",
+        "2026-11-05",
+        "--svg",
+    ]);
+    let mid = String::from_utf8(mid.stdout).unwrap();
+    assert!(mid.contains("<polyline"), "{mid}");
+
+    let both = p.run(&["burndown", "--sprint", "2026-S01", "--svg", "--json"]);
+    assert_eq!(
+        both.status.code(),
+        Some(2),
+        "--svg and --json together are a usage error"
+    );
+}

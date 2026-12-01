@@ -122,6 +122,13 @@ impl Report {
     fn fail(&mut self, target: String, error: TrackerError) {
         self.failed.push((target, error.kind, error.message));
     }
+    /// Whether `target` already failed for good in this run, such as a card linked to a pull
+    /// request (ST-209). Its merge comment would fail the same way, so it is not attempted.
+    fn failed_permanently(&self, target: &str) -> bool {
+        self.failed
+            .iter()
+            .any(|(t, kind, _)| t == target && *kind == ErrorKind::Permanent)
+    }
     fn text(&self) -> String {
         let mut out = String::new();
         for id in &self.updated {
@@ -433,6 +440,12 @@ fn sync(repo: &Repo, tracker: &mut dyn MergeTracker, settings: &Settings, report
         let marker = format!("<!-- story-time:v1:merge-sync={sha} -->");
         let body = format!("Merged in #{number} ({sha})");
         for r in refs {
+            if r.id
+                .as_deref()
+                .is_some_and(|id| report.failed_permanently(id))
+            {
+                continue;
+            }
             let card_remote = match &r.id {
                 Some(id) => repo
                     .card_at("HEAD", id)

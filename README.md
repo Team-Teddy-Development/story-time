@@ -9,6 +9,48 @@ The layout follows [tstack](https://github.com/t3dotgg/tstack) and
 job, call each other by name, and hand the deterministic parts to a tested
 script. Here the subject is the story lifecycle, from idea to accepted.
 
+## Quickstart
+
+One path from nothing to your first story. It needs no tracker account and no token.
+
+### Prerequisites
+
+- [git](https://git-scm.com/) and a git repository to keep the backlog in.
+- [Rust and Cargo](https://rustup.rs/) to build the `story` command. Node is not needed.
+
+### Steps
+
+Install `story` once, from a checkout of this repository:
+
+```bash
+cargo install --path native/story-push --locked
+```
+
+Then, in your own repository:
+
+```bash
+story init
+story new --title "Export invoices as CSV" --statement "As a billing admin, I want invoices exported as CSV, so that I can reconcile them." --ac "Given an invoice, when I export it, then a CSV row is written"
+story list
+```
+
+`story init` writes `.story-time/settings.json` with `tracker: files` and `sync: off`, so nothing leaves your machine. `story new` files the story in `backlog/ST-001.md`.
+
+### Success
+
+`story list` shows the draft you created:
+
+```
+ID      Status  Size  Title
+ST-001  draft   -     Export invoices as CSV
+```
+
+### Next
+
+- Use the skills from Claude Code or Codex: [Installer](#installer-claude-code-codex-or-both).
+- Mirror stories to GitHub, Gitea or Azure DevOps issues: [Pushing to GitHub, Gitea, and Azure DevOps](#pushing-to-github-gitea-and-azure-devops).
+- Serve the backlog to agents: [MCP server](#mcp-server).
+
 ## Skills
 
 | Skill | Say | What it does |
@@ -570,7 +612,7 @@ With `--gitea-token-file`, the server can also read and resolve comments on Gite
 
 #### Writes: one branch and one pull request for each story
 
-A registry server has no working tree, so it does not change a story file in place. With the GitHub App flags (for `github` entries) or `--gitea-token-file` (for `gitea` entries), a client with the `write` scope has `story_update`, `story_note`, `story_edit_criteria` (replaces the Acceptance Criteria section only, ST-174), and `story_create`. Without either, a registry server has no write tool.
+A registry server has no working tree, so it does not change a story file in place. With the GitHub App flags (for `github` entries) or `--gitea-token-file` (for `gitea` entries), a client with the `write` scope has `story_update`, `story_note`, `story_edit_criteria` (replaces the Acceptance Criteria section only, ST-174), and `story_create`. `story_update` also takes `sections`, which adds or replaces Story, Acceptance Criteria, Test Plan, Out of Scope, Notes and To plan and logs one `edited sections ...` line; Changelog and Evidence are never writable, and a done, split or archived story is refused (ST-208, ST-178). Without either, a registry server has no write tool.
 
 - Each write is one commit on the branch `story-time/<ID>`. The author is the App's bot, and the trailer `Requested-by:` names the client.
 - The server pushes with `--force-with-lease`. When the branch moved at the remote, the call returns `conflict` and pushes nothing.
