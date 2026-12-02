@@ -23,6 +23,7 @@ use crate::{
 use regex_lite::Regex;
 use serde_json::{json, Map, Value};
 mod agile;
+mod apps;
 mod blocked;
 mod caller;
 mod comments;
@@ -337,10 +338,7 @@ impl Server {
                 "serverInfo": server_info(),
             }));
         }
-        if !matches!(
-            method,
-            "ping" | "server/discover" | "tools/list" | "tools/call"
-        ) {
+        if !METHODS.contains(&method) {
             return Err(rpc(-32601, "Method not found"));
         }
         let meta = params.get("_meta");
@@ -382,6 +380,9 @@ impl Server {
                 let registry = self.workspace.is_some();
                 json!({"tools": self.tools(caller).map(|t| t.describe(registry)).collect::<Vec<_>>()})
             }
+            "resources/list" => apps::list(),
+            "resources/templates/list" => apps::templates(),
+            "resources/read" => apps::read(params)?,
             _ => self.call(caller, params)?,
         };
         if modern {
@@ -832,8 +833,19 @@ fn response(id: Value, result: Result<Value, RpcError>) -> Value {
     }
 }
 
+/// The methods that need a protocol era: every method but `initialize`.
+const METHODS: [&str; 7] = [
+    "ping",
+    "server/discover",
+    "tools/list",
+    "tools/call",
+    "resources/list",
+    "resources/templates/list",
+    "resources/read",
+];
+
 fn capabilities() -> Value {
-    json!({"tools": {"listChanged": false}})
+    json!({"tools": {"listChanged": false}, "resources": {"listChanged": false}})
 }
 
 fn server_info() -> Value {
@@ -3005,7 +3017,7 @@ impl Tool {
                 .unwrap()
                 .push(json!("unavailable"));
         }
-        json!({
+        let mut described = json!({
             "name": self.name,
             "description": self.description,
             "inputSchema": {
@@ -3021,7 +3033,11 @@ impl Tool {
                 "idempotentHint": self.hints.idempotent,
                 "openWorldHint": self.hints.open_world,
             },
-        })
+        });
+        if let Some(view) = apps::view_of(self.name) {
+            described["_meta"] = apps::tool_meta(view);
+        }
+        described
     }
 
     fn run(

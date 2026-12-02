@@ -576,7 +576,7 @@ fn modern_and_legacy_clients_both_work_and_version_faults_use_their_codes() {
     );
     assert_eq!(
         discover["result"]["capabilities"],
-        json!({"tools": {"listChanged": false}})
+        json!({"tools": {"listChanged": false}, "resources": {"listChanged": false}})
     );
     assert_eq!(
         discover["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
@@ -622,7 +622,7 @@ fn modern_and_legacy_clients_both_work_and_version_faults_use_their_codes() {
         json!({"name": "story_update", "arguments": {}}),
     );
     assert_eq!(missing["error"]["code"], -32602);
-    let method = modern.modern("resources/list", json!({}));
+    let method = modern.modern("resources/subscribe", json!({}));
     assert_eq!(method["error"]["code"], -32601);
     let ping = modern.modern("ping", json!({}));
     assert_eq!(ping["result"]["resultType"], "complete");
@@ -636,7 +636,7 @@ fn modern_and_legacy_clients_both_work_and_version_faults_use_their_codes() {
     assert_eq!(init["result"]["protocolVersion"], LEGACY);
     assert_eq!(
         init["result"]["capabilities"],
-        json!({"tools": {"listChanged": false}})
+        json!({"tools": {"listChanged": false}, "resources": {"listChanged": false}})
     );
     assert_eq!(init["result"]["serverInfo"]["name"], "story-time");
     legacy.notify(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));

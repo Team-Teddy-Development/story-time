@@ -471,6 +471,8 @@ With `--graph`, the server also offers `story_graph_sync` and `story_graph`. The
 NEO4J_PASSWORD=... story mcp --root <repo> --graph --neo4j-url http://127.0.0.1:7474 --neo4j-user neo4j --neo4j-password-env NEO4J_PASSWORD [--neo4j-database neo4j]
 ```
 
+`story_show` names a story card view through the MCP Apps extension (`_meta.ui.resourceUri` is `ui://story-time/story-card.html`, read with `resources/read`). A host that renders MCP Apps, such as Claude Desktop or claude.ai, shows the result as a card; other hosts, including Claude Code in a terminal, read the same JSON as before. The card loads nothing from the network and reaches story-time only through the host. ST-233 records the design and which tools should get a view next ([spike](docs/spikes/ST-233-generative-ui.md)).
+
 ### Hosted MCP over HTTP
 
 `story mcp --http` serves the same tools at `POST /mcp` ([ADR 0007](docs/adr/0007-hosted-story-mcp.md)). It needs a clients file and refuses to start without one.
