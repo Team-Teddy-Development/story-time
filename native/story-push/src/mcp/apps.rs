@@ -12,6 +12,10 @@
 use super::{rpc, RpcError};
 use serde_json::{json, Map, Value};
 
+/// The id of the MCP Apps extension, which the server declares under `capabilities.extensions`.
+/// Claude Desktop renders no view of a server that does not declare it.
+pub(super) const EXTENSION: &str = "io.modelcontextprotocol/ui";
+
 /// The MIME type of an MCP Apps view.
 pub(super) const MIME: &str = "text/html;profile=mcp-app";
 
@@ -41,7 +45,16 @@ pub(super) fn view_of(tool: &str) -> Option<&'static View> {
 
 /// The `_meta` a tool description carries to name its view. The flat `ui/resourceUri` key is
 /// the spelling of the first MCP Apps drafts, which some hosts still read.
+/// The tool is visible to the model and to the view, which calls it back for a dependency.
 pub(super) fn tool_meta(view: &View) -> Value {
+    json!({
+        "ui": {"resourceUri": view.uri, "visibility": ["model", "app"]},
+        "ui/resourceUri": view.uri,
+    })
+}
+
+/// The `_meta` of a successful result of a tool with a view: the same URI in both spellings.
+pub(super) fn result_meta(view: &View) -> Value {
     json!({"ui": {"resourceUri": view.uri}, "ui/resourceUri": view.uri})
 }
 

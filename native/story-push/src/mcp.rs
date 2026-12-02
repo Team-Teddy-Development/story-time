@@ -35,6 +35,7 @@ mod http;
 mod propose;
 mod registry;
 mod retry;
+mod route;
 #[cfg(test)]
 mod schema_tests;
 mod workspace;
@@ -387,7 +388,8 @@ impl Server {
         };
         if modern {
             result["resultType"] = json!("complete");
-            result["_meta"] = json!({ SERVER_INFO_KEY: server_info() });
+            // Beside any `_meta` the result already carries, such as the view of a tool result.
+            result["_meta"][SERVER_INFO_KEY] = server_info();
         }
         Ok(result)
     }
@@ -485,8 +487,9 @@ impl Server {
             .find(|t| Some(t.name) == name)
             .ok_or_else(|| rpc(-32602, "Unknown tool"))?;
         let run = |args: &Map<String, Value>| {
-            self.permit(caller, tool, args)
-                .and_then(|()| tool.run(self, caller, args))
+            let args = self.route(caller, args)?;
+            self.permit(caller, tool, &args)
+                .and_then(|()| tool.run(self, caller, &args))
                 .map(|content| self.visible(caller, content))
         };
         let started = Instant::now();
@@ -514,11 +517,75 @@ impl Server {
         };
         let redactions = self.redactor.redact(&mut content);
         content["redactions"] = json!(redactions);
-        Ok(json!({
+        let mut result = json!({
             "content": [{"type": "text", "text": content.to_string()}],
             "structuredContent": content,
             "isError": is_error,
-        }))
+        });
+        // A host binds a result to its view from the result's `_meta` as well as the tool's.
+        if let Some(view) = apps::view_of(tool.name).filter(|_| !is_error) {
+            result["_meta"] = apps::result_meta(view);
+        }
+        Ok(result)
+    }
+
+    /// `args` with the repository that a call means when it names a story `id` and no
+    /// repository (ST-234). Only a server with a registry of several repositories routes: the
+    /// one candidate that declares the id's prefix, else the one candidate that holds the story.
+    /// A caller never learns of a repository in an org it cannot use.
+    fn route<'a>(
+        &self,
+        caller: &Caller,
+        args: &'a Map<String, Value>,
+    ) -> Result<std::borrow::Cow<'a, Map<String, Value>>, ToolError> {
+        use std::borrow::Cow;
+        let (Some(workspace), None, Some(id)) = (
+            &self.workspace,
+            args.get("repository"),
+            args.get("id").and_then(Value::as_str),
+        ) else {
+            return Ok(Cow::Borrowed(args));
+        };
+        if workspace.repos().len() < 2 {
+            return Ok(Cow::Borrowed(args));
+        }
+        let candidates = route::candidates(workspace.repos(), id, |org| caller.uses(org));
+        let with = |key: &str| {
+            let mut routed = args.clone();
+            routed.insert("repository".into(), json!(key));
+            routed
+        };
+        let chosen = match candidates.as_slice() {
+            [] => return Ok(Cow::Borrowed(args)),
+            [only] => *only,
+            several => {
+                let holders: Vec<&str> = several
+                    .iter()
+                    .copied()
+                    .filter(|key| {
+                        self.open(&with(key))
+                            .is_ok_and(|repo| repo.story(id).is_ok())
+                    })
+                    .collect();
+                match holders.as_slice() {
+                    [only] => *only,
+                    [] => {
+                        let mut error = fail("story_not_found", "No story has that id.");
+                        error.details = json!({ "id": id });
+                        return Err(error);
+                    }
+                    holders => {
+                        let mut error = fail(
+                            "repository_ambiguous",
+                            "More than one repository holds that id; name one.",
+                        );
+                        error.details = json!({ "id": id, "repositories": holders });
+                        return Err(error);
+                    }
+                }
+            }
+        };
+        Ok(Cow::Owned(with(chosen)))
     }
 
     /// `content` without the entries of a `repositories`, `findings`, or `skipped` list that
@@ -845,7 +912,11 @@ const METHODS: [&str; 7] = [
 ];
 
 fn capabilities() -> Value {
-    json!({"tools": {"listChanged": false}, "resources": {"listChanged": false}})
+    json!({
+        "tools": {"listChanged": false},
+        "resources": {"listChanged": false},
+        "extensions": {apps::EXTENSION: {}},
+    })
 }
 
 fn server_info() -> Value {

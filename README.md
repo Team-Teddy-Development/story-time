@@ -471,7 +471,7 @@ With `--graph`, the server also offers `story_graph_sync` and `story_graph`. The
 NEO4J_PASSWORD=... story mcp --root <repo> --graph --neo4j-url http://127.0.0.1:7474 --neo4j-user neo4j --neo4j-password-env NEO4J_PASSWORD [--neo4j-database neo4j]
 ```
 
-`story_show` names a story card view through the MCP Apps extension (`_meta.ui.resourceUri` is `ui://story-time/story-card.html`, read with `resources/read`). A host that renders MCP Apps, such as Claude Desktop or claude.ai, shows the result as a card; other hosts, including Claude Code in a terminal, read the same JSON as before. The card loads nothing from the network and reaches story-time only through the host. ST-233 records the design and which tools should get a view next ([spike](docs/spikes/ST-233-generative-ui.md)).
+The server declares the MCP Apps extension (`capabilities.extensions["io.modelcontextprotocol/ui"]`), and `story_show` names a story card view through it (`_meta.ui.resourceUri` is `ui://story-time/story-card.html` on the tool and on each successful result, read with `resources/read`). Claude caches a connector's tool list, so after a deploy that changes a view, remove and add the connector again, or reconnect it, before you test. A host that renders MCP Apps, such as Claude Desktop or claude.ai, shows the result as a card; other hosts, including Claude Code in a terminal, read the same JSON as before. The card loads nothing from the network and reaches story-time only through the host. ST-233 records the design and which tools should get a view next ([spike](docs/spikes/ST-233-generative-ui.md)).
 
 ### Hosted MCP over HTTP
 
@@ -570,6 +570,7 @@ One server can hold several orgs. A repository names its `org`, or takes the top
 - A link between stories resolves only inside one org. `story_lint`, `story_update`, and `story_graph` do not look in a repository of another org.
 - Two orgs can declare the same prefix. Two repositories of one org cannot.
 - A repository `key` is unique in the whole file, so each tool takes `repository` and no org.
+- A call that names a story `id` and no `repository` goes to the repository that declares the id's prefix, among those the client may use. When several declare it, it goes to the one that holds the story; when several hold it, the call fails with `repository_ambiguous` and lists them in `details.repositories`.
 - A client token uses every registered repository, unless its entry in the clients file has `orgs`. Give a client of one org an entry with `orgs`.
 
 The server refuses to start when an entry names a `forge` other than `github` and `gitea`, when a `gitea` entry has a plain `http://` clone to a host that is not loopback and no `allow_http = true`, when a `github` entry sets `allow_http`, when two repositories of one org declare one prefix, when two entries have one key, when an org is not a lowercase key, or when it cannot write the data directory. What a client sees:
