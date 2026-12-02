@@ -66,6 +66,34 @@
 </head>
 <body>
 <div id="root" class="card"><div class="empty">Loading story…</div></div>
+<script type="application/json" id="story-actions">
+{
+  "status": {
+    "draft": [
+      {"label": "Refine {id}", "prompt": "Refine {id}: tighten its acceptance criteria and check it is ready."},
+      {"label": "Estimate {id}", "prompt": "Estimate {id} and record its size."}
+    ],
+    "refined": [
+      {"label": "Check {id} is ready", "prompt": "Check whether {id} meets the definition of ready, and mark it ready if it does."},
+      {"label": "Estimate {id}", "prompt": "Estimate {id} and record its size."}
+    ],
+    "ready": [
+      {"label": "Start {id}", "prompt": "Start {id}: write its kickoff test plan and move it to in progress."}
+    ],
+    "in-progress": [
+      {"label": "What's left on {id}?", "prompt": "Which acceptance criteria of {id} are still open, and what does each need?", "when": "some_open"},
+      {"label": "Accept {id}", "prompt": "Accept {id}: check the evidence for each criterion and mark it done.", "when": "all_met"}
+    ],
+    "done": [],
+    "split": [],
+    "archived": []
+  },
+  "blocked": [
+    {"label": "What blocks {id}?", "prompt": "What is blocking {id}, and what would unblock it?"},
+    {"label": "Propose unblocks", "prompt": "Propose ways to unblock {id}."}
+  ]
+}
+</script>
 <script>
 (() => {
   "use strict";
@@ -108,6 +136,23 @@
       else if (items.length && /^\s{2,}\S/.test(line)) items[items.length - 1].text += " " + line.trim();
     }
     return items;
+  };
+
+  // The actions of each state, from the policy the server serves with the card.
+  const POLICY = (() => {
+    try { return JSON.parse(document.getElementById("story-actions").textContent); }
+    catch (failure) { return { status: {}, blocked: [] }; }
+  })();
+  const FINISHED = new Set(["done", "split", "archived"]);
+  const fill = (template, id) => String(template).split("{id}").join(String(id));
+  // A blocked open story gets help to unblock it; otherwise its status's actions whose
+  // condition on the criteria holds.
+  const actionsFor = (status, blocked, items) => {
+    if (FINISHED.has(status)) return [];
+    const list = blocked ? POLICY.blocked : POLICY.status[status];
+    const allMet = items.length > 0 && items.every((item) => item.done);
+    return (list || []).filter((action) =>
+      !action.when || (action.when === "all_met" ? allMet : !allMet));
   };
 
   const section = (sections, names) =>
@@ -244,18 +289,32 @@
       root.appendChild(details);
     }
 
-    const actions = el("div", "actions");
-    const ask = (label, text, secondary) => {
-      const button = el("button", "action" + (secondary ? " secondary" : ""), label);
-      button.type = "button";
-      button.addEventListener("click", () =>
-        request("ui/message", { role: "user", content: [{ type: "text", text }] }).catch(() => {}));
-      actions.appendChild(button);
-    };
     const id = story.id || fm.id;
-    ask("Refine " + id, "Refine " + id + ": tighten its acceptance criteria and check it is ready.");
-    ask("What blocks it?", "What is blocking " + id + ", and what would unblock it?", true);
-    root.appendChild(actions);
+    const status = String(fm.status || "").toLowerCase();
+    if (FINISHED.has(status)) {
+      const met = items.filter((item) => item.done).length;
+      const parts = [status.charAt(0).toUpperCase() + status.slice(1)];
+      const log = section(story.sections, ["changelog"]);
+      const when = new RegExp("^- (\\d{4}-\\d{2}-\\d{2}) set status=" + status, "m").exec((log && log.body) || "");
+      if (when) parts[0] += " " + when[1];
+      if (items.length) {
+        parts.push(met === items.length ? "all " + met + " criteria met" : met + " of " + items.length + " criteria met");
+      }
+      root.appendChild(el("div", "banner tone-" + (status === "done" ? "ok" : "muted"), parts.join(" · ")));
+    }
+    const chosen = actionsFor(status, labels.includes("blocked"), items);
+    if (chosen.length) {
+      const actions = el("div", "actions");
+      chosen.forEach((action, index) => {
+        const button = el("button", "action" + (index ? " secondary" : ""), fill(action.label, id));
+        button.type = "button";
+        const text = fill(action.prompt, id);
+        button.addEventListener("click", () =>
+          request("ui/message", { role: "user", content: [{ type: "text", text }] }).catch(() => {}));
+        actions.appendChild(button);
+      });
+      root.appendChild(actions);
+    }
   };
 
   const onResult = (params) => {
