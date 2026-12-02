@@ -319,3 +319,99 @@ fn a_legacy_story_show_result_names_its_card_too() {
         "{shown}"
     );
 }
+
+/// ST-235: the card's actions follow the story's state. The card carries them as one JSON
+/// policy, `<script type="application/json" id="story-actions">`, which it reads to choose its
+/// buttons; the policy is the contract, so the tests read it rather than run the page.
+fn action_policy(server: &mut Server) -> Value {
+    let html = card_html(server);
+    let open = r#"<script type="application/json" id="story-actions">"#;
+    let start = html.find(open).expect("the card has no action policy") + open.len();
+    let end = start + html[start..].find("</script>").unwrap();
+    serde_json::from_str(&html[start..end]).unwrap_or_else(|e| panic!("{e}: policy is not JSON"))
+}
+
+fn labels(actions: &Value) -> Vec<&str> {
+    actions
+        .as_array()
+        .unwrap_or_else(|| panic!("not a list: {actions}"))
+        .iter()
+        .map(|a| a["label"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn a_finished_story_offers_no_action_and_an_open_one_offers_its_next_step() {
+    let fixture = Fixture::new();
+    let mut server = fixture.server();
+    let policy = action_policy(&mut server);
+    let status = &policy["status"];
+
+    // Done, split and archived stories need nothing from the reader.
+    for finished in ["done", "split", "archived"] {
+        assert_eq!(status[finished], json!([]), "{finished}: {policy}");
+    }
+    // Each open status offers its next step, and only a draft is refined.
+    for open in ["draft", "refined", "ready", "in-progress"] {
+        assert!(!labels(&status[open]).is_empty(), "{open} offers nothing");
+    }
+    assert!(labels(&status["draft"])
+        .iter()
+        .any(|l| l.starts_with("Refine")));
+    for later in ["ready", "in-progress"] {
+        assert!(
+            !labels(&status[later])
+                .iter()
+                .any(|l| l.starts_with("Refine")),
+            "{later} offers Refine"
+        );
+    }
+    assert!(labels(&status["ready"])
+        .iter()
+        .any(|l| l.starts_with("Start")));
+
+    // In progress: what is left while criteria are open, acceptance once all are met.
+    let in_progress = status["in-progress"].as_array().unwrap();
+    let when = |label: &str| {
+        in_progress
+            .iter()
+            .find(|a| a["label"].as_str().unwrap().starts_with(label))
+            .unwrap_or_else(|| panic!("in-progress lacks {label}: {policy}"))["when"]
+            .clone()
+    };
+    assert_eq!(when("Accept"), "all_met");
+    assert_eq!(when("What's left"), "some_open");
+
+    // A blocked open story offers help to unblock it, in place of its status's actions.
+    let blocked = labels(&policy["blocked"]);
+    assert!(
+        blocked.iter().any(|l| l.starts_with("What blocks")),
+        "{blocked:?}"
+    );
+    assert!(
+        !blocked.iter().any(|l| l.starts_with("Refine")),
+        "{blocked:?}"
+    );
+
+    // Every action sends a prompt naming the story, and conditions are known ones.
+    let mut all: Vec<&Value> = status
+        .as_object()
+        .unwrap()
+        .values()
+        .flat_map(|actions| actions.as_array().unwrap())
+        .collect();
+    all.extend(policy["blocked"].as_array().unwrap());
+    for action in all {
+        assert!(
+            action["prompt"].as_str().unwrap().contains("{id}"),
+            "{action}"
+        );
+        assert!(
+            matches!(
+                action.get("when").and_then(Value::as_str),
+                None | Some("all_met" | "some_open")
+            ),
+            "{action}"
+        );
+    }
+}
