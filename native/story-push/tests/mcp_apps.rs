@@ -131,6 +131,8 @@ fn story_show_names_its_card_view_and_no_other_tool_names_one() {
             assert_eq!(tool["_meta"]["ui"]["resourceUri"], CARD, "{tool}");
             // The flat key of the first MCP Apps drafts, which some hosts still read.
             assert_eq!(tool["_meta"]["ui/resourceUri"], CARD, "{tool}");
+            // The model calls it, and so does the card, for a dependency.
+            assert_eq!(tool["_meta"]["ui"]["visibility"], json!(["model", "app"]));
         } else {
             assert!(tool.get("_meta").is_none(), "{name} names a view: {tool}");
         }
@@ -144,7 +146,11 @@ fn the_server_declares_resources_and_lists_each_view_as_an_mcp_app() {
     let discover = server.modern("server/discover", json!({}));
     assert_eq!(
         discover["result"]["capabilities"],
-        json!({"tools": {"listChanged": false}, "resources": {"listChanged": false}})
+        json!({
+            "tools": {"listChanged": false},
+            "resources": {"listChanged": false},
+            "extensions": {"io.modelcontextprotocol/ui": {}}
+        })
     );
     let listed = server.modern("resources/list", json!({}));
     assert_eq!(listed["result"]["resultType"], "complete", "{listed}");
@@ -237,7 +243,11 @@ fn a_legacy_client_gets_the_same_views_and_story_show_still_returns_its_json() {
     );
     assert_eq!(
         init["result"]["capabilities"],
-        json!({"tools": {"listChanged": false}, "resources": {"listChanged": false}})
+        json!({
+            "tools": {"listChanged": false},
+            "resources": {"listChanged": false},
+            "extensions": {"io.modelcontextprotocol/ui": {}}
+        })
     );
     let listed = server.send("resources/list", json!({}));
     assert_eq!(listed["result"]["resources"][0]["uri"], CARD, "{listed}");
@@ -257,4 +267,55 @@ fn a_legacy_client_gets_the_same_views_and_story_show_still_returns_its_json() {
         "{shown}"
     );
     assert_eq!(shown["result"]["content"][0]["type"], "text");
+}
+
+#[test]
+fn a_story_show_result_names_its_card_and_other_results_name_none() {
+    let fixture = Fixture::new();
+    let mut server = fixture.server();
+    // Claude Desktop binds a result to its view from the result's own `_meta` too; the
+    // structured content stays the story alone.
+    let shown = server.modern(
+        "tools/call",
+        json!({"name": "story_show", "arguments": {"id": "ST-001"}}),
+    );
+    let result = &shown["result"];
+    assert_eq!(result["_meta"]["ui"]["resourceUri"], CARD, "{shown}");
+    assert_eq!(result["_meta"]["ui/resourceUri"], CARD, "{shown}");
+    assert!(
+        result["structuredContent"].get("_meta").is_none(),
+        "{shown}"
+    );
+    // The modern era's own `_meta` entry stays beside the view's.
+    assert_eq!(
+        result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
+        "story-time"
+    );
+    let missing = server.modern(
+        "tools/call",
+        json!({"name": "story_show", "arguments": {"id": "ST-999"}}),
+    );
+    assert_eq!(missing["result"]["isError"], true, "{missing}");
+    assert!(missing["result"]["_meta"].get("ui").is_none(), "{missing}");
+    let listed = server.modern("tools/call", json!({"name": "story_list", "arguments": {}}));
+    assert!(listed["result"]["_meta"].get("ui").is_none(), "{listed}");
+}
+
+#[test]
+fn a_legacy_story_show_result_names_its_card_too() {
+    let fixture = Fixture::new();
+    let mut server = fixture.server();
+    server.send(
+        "initialize",
+        json!({"protocolVersion": LEGACY, "capabilities": {}, "clientInfo": {"name": "legacy", "version": "1"}}),
+    );
+    let shown = server.send(
+        "tools/call",
+        json!({"name": "story_show", "arguments": {"id": "ST-001"}}),
+    );
+    assert_eq!(
+        shown["result"]["_meta"],
+        json!({"ui": {"resourceUri": CARD}, "ui/resourceUri": CARD}),
+        "{shown}"
+    );
 }

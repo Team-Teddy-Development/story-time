@@ -576,7 +576,11 @@ fn modern_and_legacy_clients_both_work_and_version_faults_use_their_codes() {
     );
     assert_eq!(
         discover["result"]["capabilities"],
-        json!({"tools": {"listChanged": false}, "resources": {"listChanged": false}})
+        json!({
+            "tools": {"listChanged": false},
+            "resources": {"listChanged": false},
+            "extensions": {"io.modelcontextprotocol/ui": {}}
+        })
     );
     assert_eq!(
         discover["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
@@ -636,7 +640,11 @@ fn modern_and_legacy_clients_both_work_and_version_faults_use_their_codes() {
     assert_eq!(init["result"]["protocolVersion"], LEGACY);
     assert_eq!(
         init["result"]["capabilities"],
-        json!({"tools": {"listChanged": false}, "resources": {"listChanged": false}})
+        json!({
+            "tools": {"listChanged": false},
+            "resources": {"listChanged": false},
+            "extensions": {"io.modelcontextprotocol/ui": {}}
+        })
     );
     assert_eq!(init["result"]["serverInfo"]["name"], "story-time");
     legacy.notify(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));

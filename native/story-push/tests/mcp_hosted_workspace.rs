@@ -2657,3 +2657,48 @@ fn a_story_repos_schema_from_before_a_new_field_accepts_entries_that_carry_it() 
     );
     assert_eq!(refused_extra(&old, &repos, ""), None, "{old:#}");
 }
+
+/// ST-234: a call that names a story id and no repository goes to the repository that declares
+/// the id's prefix and holds the story, so that a client need not guess the repository.
+/// `core` (org fixture) and `teddy` (org teddy) both declare VC; both hold VC-109; only `teddy`
+/// holds VC-300. `web` alone declares VE. No repository declares XX.
+#[test]
+fn a_story_id_without_a_repository_goes_to_the_repository_that_declares_and_holds_it() {
+    let fixture = Fixture::new();
+    let registry = fixture.registry_of_two_orgs();
+    fixture.limit_a_client("[\"fixture\"]");
+    let server = fixture.serve(&registry, &[]);
+
+    // One repository declares the prefix.
+    let web = server.ok("story_show", json!({"id": "VE-046"}));
+    assert_eq!(web["repository"], "web");
+    assert_eq!(title(&web), "Roster page");
+
+    // Two declare it, and one holds the story.
+    let teddy = server.ok("story_show", json!({"id": "VC-300"}));
+    assert_eq!(teddy["repository"], "teddy");
+    assert_eq!(title(&teddy), "Teddy page");
+
+    // Two declare it and both hold it: the client must choose, and is told the choices.
+    let both = server.call("story_show", json!({"id": "VC-109"}));
+    assert_eq!(both["error"]["code"], "repository_ambiguous", "{both}");
+    assert_eq!(
+        both["error"]["details"]["repositories"],
+        json!(["core", "teddy"])
+    );
+
+    // A client limited to an org sees only its own org's repository, and never learns that
+    // another org holds the story.
+    let scoped = server.call_as(SCOPED, "story_show", json!({"id": "VC-109"}));
+    assert_eq!(scoped["repository"], "core", "{scoped}");
+    let hidden = server.call_as(SCOPED, "story_show", json!({"id": "VC-300"}));
+    assert_eq!(hidden["error"]["code"], "story_not_found", "{hidden}");
+
+    // No repository declares the prefix: the old refusal stands.
+    let stray = server.call("story_show", json!({"id": "XX-001"}));
+    assert_eq!(stray["error"]["code"], "repository_not_allowed", "{stray}");
+
+    // A named repository is used as named.
+    let named = server.ok("story_show", json!({"repository": "core", "id": "VC-109"}));
+    assert_eq!(title(&named), "Roster API");
+}
