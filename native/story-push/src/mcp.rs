@@ -517,11 +517,15 @@ impl Server {
         };
         let redactions = self.redactor.redact(&mut content);
         content["redactions"] = json!(redactions);
+        // A refusal is text only (ST-236): MCP SDK clients validate any `structuredContent`
+        // against the tool's `outputSchema`, error or not, and an error object fails that check.
         let mut result = json!({
             "content": [{"type": "text", "text": content.to_string()}],
-            "structuredContent": content,
             "isError": is_error,
         });
+        if !is_error {
+            result["structuredContent"] = content;
+        }
         // A host binds a result to its view from the result's `_meta` as well as the tool's.
         if let Some(view) = apps::view_of(tool.name).filter(|_| !is_error) {
             result["_meta"] = apps::result_meta(view);
@@ -1923,10 +1927,11 @@ fn accept_in(repo: &Repo, args: &Map<String, Value>) -> Result<Value, ToolError>
     if before != expected {
         return Err(conflict(id, expected, &before));
     }
-    if current.get("status").string() != "in-progress" {
+    let status = current.get("status").string();
+    if status != "in-progress" {
         return Err(fail(
             "lifecycle_refused",
-            "Only an in-progress story can be accepted.",
+            &format!("Only an in-progress story can be accepted; {id} is {status}."),
         ));
     }
     let sections = current.get("sections");

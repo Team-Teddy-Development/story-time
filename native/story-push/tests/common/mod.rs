@@ -98,3 +98,16 @@ pub fn respond_first(dir: &Path, prefix: &str, exit: i32, stdout: &str, stderr: 
     let first = std::fs::read_to_string(&table).unwrap();
     std::fs::write(&table, format!("{first}{old}")).unwrap();
 }
+
+/// The JSON body of a tool result: its `structuredContent`, or for a refusal (ST-236), which
+/// carries none, the JSON of its text.
+pub fn body(result: &serde_json::Value) -> serde_json::Value {
+    match result.get("structuredContent") {
+        Some(content) => content.clone(),
+        None if result["isError"] == true => result["content"][0]["text"]
+            .as_str()
+            .and_then(|text| serde_json::from_str(text).ok())
+            .unwrap_or(serde_json::Value::Null),
+        None => serde_json::Value::Null,
+    }
+}

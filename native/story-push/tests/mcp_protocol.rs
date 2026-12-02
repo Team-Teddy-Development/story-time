@@ -255,9 +255,11 @@ fn structured(result: &Value) -> &Value {
     &result["structuredContent"]
 }
 
-fn tool_error(result: &Value) -> &Value {
+fn tool_error(result: &Value) -> Value {
     assert_eq!(result["isError"], true, "{result}");
-    &result["structuredContent"]["error"]
+    // ST-236: a refusal carries no structuredContent; its text holds the error.
+    assert!(result.get("structuredContent").is_none(), "{result}");
+    common::body(result)["error"].clone()
 }
 
 /// JSON Schema 2020-12, limited to the keywords the server's output schemas use.
@@ -2156,3 +2158,5 @@ fn taxonomy_propose_lists_uncovered_stories_and_judges_proposals_without_writing
     server.finish();
     assert_eq!(fixture.snapshot(), before, "the tool writes nothing");
 }
+
+mod common;
