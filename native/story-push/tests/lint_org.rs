@@ -150,7 +150,7 @@ impl Org {
             .into_iter()
             .map(|reply| {
                 assert!(reply.get("error").is_none(), "{reply}");
-                reply["result"]["structuredContent"].clone()
+                common::body(&reply["result"]).clone()
             })
             .collect()
     }
@@ -448,3 +448,5 @@ fn relates_to_is_a_list_field_saved_directly_after_depends_on() {
     // An empty value removes the field, as it does for every field of `story set`.
     assert!(!org.read("web", "VE-050").contains("\nrelates_to:"));
 }
+
+mod common;

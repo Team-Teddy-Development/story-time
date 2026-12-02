@@ -307,12 +307,12 @@ impl Http {
         self.call_as(READER, name, arguments)
     }
     fn call_as(&self, token: &str, name: &str, arguments: Value) -> Value {
-        self.rpc(
+        common::body(&self.rpc(
             token,
             "tools/call",
             json!({"name": name, "arguments": arguments}),
-        )["structuredContent"]
-            .clone()
+        ))
+        .clone()
     }
     /// The structured content of a tool call that must succeed.
     fn ok(&self, name: &str, arguments: Value) -> Value {
@@ -2702,3 +2702,5 @@ fn a_story_id_without_a_repository_goes_to_the_repository_that_declares_and_hold
     let named = server.ok("story_show", json!({"repository": "core", "id": "VC-109"}));
     assert_eq!(title(&named), "Roster API");
 }
+
+mod common;

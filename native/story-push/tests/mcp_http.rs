@@ -429,8 +429,8 @@ fn story_show_over_http_equals_story_show_over_stdio() {
     let over_stdio = fixture.stdio_call("story_show", json!({"id": "ST-002"}));
     assert_eq!(over_http["isError"], false, "{over_http}");
     assert_eq!(
-        over_http["structuredContent"],
-        over_stdio["result"]["structuredContent"]
+        common::body(&over_http),
+        common::body(&over_stdio["result"])
     );
     assert_eq!(over_http, over_stdio["result"]);
 
@@ -446,7 +446,7 @@ fn a_read_only_token_cannot_see_or_run_write_tools() {
     let fixture = Fixture::new();
     let server = fixture.http();
     let shown = server.call(READER, "story_show", json!({"id": "ST-002"}));
-    let sha = shown["structuredContent"]["sha256"]
+    let sha = common::body(&shown)["sha256"]
         .as_str()
         .unwrap_or_else(|| panic!("{shown}"))
         .to_owned();
@@ -460,11 +460,8 @@ fn a_read_only_token_cannot_see_or_run_write_tools() {
     }
     let refused = server.call(READER, "story_update", update.clone());
     assert_eq!(refused["isError"], true, "{refused}");
-    assert_eq!(
-        refused["structuredContent"]["error"]["code"],
-        "scope_refused"
-    );
-    assert_eq!(refused["structuredContent"]["error"]["retryable"], false);
+    assert_eq!(common::body(&refused)["error"]["code"], "scope_refused");
+    assert_eq!(common::body(&refused)["error"]["retryable"], false);
     assert_eq!(fixture.snapshot(), before, "a refused call changes no file");
     let audit =
         server.audit_when(|lines| lines.last().is_some_and(|l| l["tool"] == "story_update"));
@@ -481,10 +478,7 @@ fn a_read_only_token_cannot_see_or_run_write_tools() {
             "evidence": [{"criterion": 1, "evidence": "Verified"}]
         }),
     );
-    assert_eq!(
-        refused["structuredContent"]["error"]["code"],
-        "scope_refused"
-    );
+    assert_eq!(common::body(&refused)["error"]["code"], "scope_refused");
     assert_eq!(fixture.snapshot(), before);
 
     let writer_tools = server.tools(WRITER);
@@ -736,7 +730,7 @@ fn a_client_whose_only_scope_is_read_lists_and_calls_the_agile_tools() {
         json!({"from": "2026-09-07", "to": "2026-11-15"}),
     );
     assert_eq!(velocity["isError"], false, "{velocity}");
-    assert_eq!(velocity["structuredContent"]["metric"], "velocity");
+    assert_eq!(common::body(&velocity)["metric"], "velocity");
 }
 
 /// ST-144: each request starts when it arrives. `tiny_http` serves each connection on a task of
@@ -819,3 +813,5 @@ mod bursts {
         assert!(slow.is_empty(), "requests waited:\n{}", slow.join("\n"));
     }
 }
+
+mod common;

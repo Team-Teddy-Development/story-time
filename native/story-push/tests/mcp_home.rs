@@ -294,8 +294,7 @@ impl Server {
     }
 
     fn call(&self, name: &str, arguments: Value) -> Value {
-        self.rpc("tools/call", json!({"name": name, "arguments": arguments}))["structuredContent"]
-            .clone()
+        common::body(&self.rpc("tools/call", json!({"name": name, "arguments": arguments}))).clone()
     }
 
     fn with_token(mut self, token: &'static str) -> Self {
@@ -670,3 +669,5 @@ fn a_client_without_the_home_org_is_refused_every_home_tool() {
         .collect();
     assert_eq!(keys, ["home", "core", "web", "gone", "old"]);
 }
+
+mod common;

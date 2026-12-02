@@ -192,10 +192,7 @@ fn story_list_refuses_a_malformed_sprint_filter() {
     let f = fixture();
     let mut server = start(&f);
     let err = server.tool_err("story_list", json!({"sprint": "next"}));
-    assert_eq!(
-        err["structuredContent"]["error"]["code"],
-        "invalid_argument"
-    );
+    assert_eq!(common::body(&err)["error"]["code"], "invalid_argument");
 }
 
 #[test]
@@ -220,7 +217,7 @@ fn story_update_sets_clears_and_refuses_sprint_like_story_set() {
         "story_update",
         json!({"id": "ST-003", "expected_sha256": f.sha("ST-003"), "set": {"sprint": "2026-23"}}),
     );
-    assert_eq!(bad["structuredContent"]["error"]["code"], "invalid_value");
+    assert_eq!(common::body(&bad)["error"]["code"], "invalid_value");
     assert_eq!(f.read("ST-003"), before);
 
     let cleared = server.tool(
@@ -230,3 +227,5 @@ fn story_update_sets_clears_and_refuses_sprint_like_story_set() {
     assert_eq!(cleared["isError"], false, "{cleared}");
     assert!(!f.read("ST-003").contains("sprint:"));
 }
+
+mod common;

@@ -356,12 +356,12 @@ impl Http {
         reply["result"].clone()
     }
     fn call(&self, token: &str, name: &str, arguments: Value) -> Value {
-        self.rpc(
+        common::body(&self.rpc(
             token,
             "tools/call",
             json!({"name": name, "arguments": arguments}),
-        )["structuredContent"]
-            .clone()
+        ))
+        .clone()
     }
     fn ok(&self, token: &str, name: &str, arguments: Value) -> Value {
         let content = self.call(token, name, arguments);
@@ -1360,3 +1360,5 @@ fn a_write_fails_only_when_its_story_needs_an_unavailable_repository() {
     );
     assert_eq!(renamed["state"], "proposed", "{renamed}");
 }
+
+mod common;

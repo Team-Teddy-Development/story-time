@@ -269,12 +269,12 @@ impl Server {
     fn ok(&mut self, name: &str, arguments: Value) -> Value {
         let result = self.call(name, arguments);
         assert_eq!(result["isError"], false, "{result}");
-        result["structuredContent"].clone()
+        common::body(&result).clone()
     }
     fn error(&mut self, name: &str, arguments: Value) -> Value {
         let result = self.call(name, arguments);
         assert_eq!(result["isError"], true, "{result}");
-        result["structuredContent"]["error"].clone()
+        common::body(&result)["error"].clone()
     }
     fn tools(&mut self) -> Vec<String> {
         self.send("tools/list", json!({}))["result"]["tools"]
@@ -676,11 +676,13 @@ fn graph_failures_are_typed_and_never_expose_the_password() {
         let result = server.call(tool, json!({}));
         assert_eq!(result["isError"], true, "{result}");
         assert_eq!(
-            result["structuredContent"]["error"]["code"], "graph_unavailable",
+            common::body(&result)["error"]["code"],
+            "graph_unavailable",
             "{result}"
         );
         assert_eq!(
-            result["structuredContent"]["error"]["retryable"], true,
+            common::body(&result)["error"]["retryable"],
+            true,
             "{result}"
         );
         transcript.push_str(&result.to_string());
@@ -891,8 +893,7 @@ impl Org {
     }
 
     fn call(&self, name: &str, arguments: Value) -> Value {
-        self.rpc("tools/call", json!({"name": name, "arguments": arguments}))["structuredContent"]
-            .clone()
+        common::body(&self.rpc("tools/call", json!({"name": name, "arguments": arguments}))).clone()
     }
 
     fn ok(&self, name: &str, arguments: Value) -> Value {
@@ -1367,3 +1368,5 @@ fn graph_launch_takes_the_user_and_the_password_variable_together_or_neither() {
     let (code, stderr) = run(&[]);
     assert_eq!(code, Some(0), "{stderr}");
 }
+
+mod common;
