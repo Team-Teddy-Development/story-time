@@ -4,7 +4,8 @@
 
 use super::{
     caller::{Caller, Carrier, Clients},
-    response, RpcError, Server, LEGACY_VERSIONS, LINE_LIMIT, MODERN, SUPPORTED, VERSION_KEY,
+    response, RpcError, Server, LEGACY_VERSIONS, LINE_LIMIT, METHODS, MODERN, SUPPORTED,
+    VERSION_KEY,
 };
 use crate::Failure;
 use serde_json::{json, Value};
@@ -274,7 +275,10 @@ impl Headers {
         let fault = if self.method.as_deref().is_some_and(|h| h != method) {
             mismatch("Mcp-Method")
         } else if self.name.is_some()
-            && self.name.as_deref() != params.and_then(|p| p.get("name")).and_then(Value::as_str)
+            && self.name.as_deref()
+                != params
+                    .and_then(|p| p.get("name").or_else(|| p.get("uri")))
+                    .and_then(Value::as_str)
         {
             mismatch("Mcp-Name")
         } else {
@@ -283,14 +287,7 @@ impl Headers {
                 (Some(header), _) if header != MODERN && !LEGACY_VERSIONS.contains(&header) => {
                     unsupported(json!(header))
                 }
-                (None, None)
-                    if matches!(
-                        method,
-                        "ping" | "server/discover" | "tools/list" | "tools/call"
-                    ) =>
-                {
-                    unsupported(Value::Null)
-                }
+                (None, None) if METHODS.contains(&method) => unsupported(Value::Null),
                 _ => return None,
             }
         };
@@ -378,7 +375,7 @@ mod tests {
         for message in [
             json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
             json!({"jsonrpc": "2.0", "method": "tools/list"}),
-            json!({"jsonrpc": "2.0", "id": 1, "method": "resources/list"}),
+            json!({"jsonrpc": "2.0", "id": 1, "method": "resources/subscribe"}),
             json!({"jsonrpc": "2.0", "id": 1}),
             json!([1, 2]),
         ] {
