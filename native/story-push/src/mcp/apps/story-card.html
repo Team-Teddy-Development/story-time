@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Story card</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #656d76; --line: #d8dee4; --chip: #f3f4f6;
+    --accent: #6d4aff; --ok: #1a7f37; --warn: #9a6700; --bad: #cf222e; --info: #0969da;
+    --radius: 12px;
+    color-scheme: light dark;
+  }
+  :root[data-theme="dark"] {
+    --bg: #1b1c1f; --fg: #e6e7e9; --muted: #9ba1a9; --line: #33363b; --chip: #26282c;
+    --accent: #a48bff; --ok: #3fb950; --warn: #d29922; --bad: #f85149; --info: #58a6ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: transparent; color: var(--fg);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .card { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 16px 18px; max-width: 760px; }
+  .top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+  .id { font: 600 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--accent);
+    background: var(--chip); padding: 4px 8px; border-radius: 999px; }
+  .pill { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+    border: 1px solid currentColor; text-transform: capitalize; }
+  .tone-ok { color: var(--ok); } .tone-warn { color: var(--warn); }
+  .tone-bad { color: var(--bad); } .tone-info { color: var(--info); } .tone-muted { color: var(--muted); }
+  h1 { font-size: 18px; line-height: 1.3; margin: 4px 0 10px; }
+  .facts { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); font-size: 12.5px;
+    margin-bottom: 12px; }
+  .facts b { color: var(--fg); font-weight: 600; }
+  .statement { border-left: 3px solid var(--accent); padding: 4px 0 4px 12px; margin: 0 0 14px;
+    color: var(--fg); white-space: pre-wrap; }
+  .banner { border-radius: 8px; padding: 8px 10px; margin: 0 0 12px; font-weight: 600;
+    background: var(--chip); border: 1px solid currentColor; }
+  .progress { margin: 0 0 6px; display: flex; justify-content: space-between; font-size: 12.5px;
+    color: var(--muted); }
+  .bar { height: 6px; background: var(--chip); border-radius: 999px; overflow: hidden;
+    margin-bottom: 10px; }
+  .bar > span { display: block; height: 100%; background: var(--ok); }
+  ul.criteria { list-style: none; padding: 0; margin: 0 0 14px; }
+  ul.criteria li { display: grid; grid-template-columns: 20px 1fr; gap: 6px; padding: 4px 0;
+    border-top: 1px dashed var(--line); }
+  ul.criteria li:first-child { border-top: 0; }
+  .tick { font-weight: 700; } .done .tick { color: var(--ok); } .open .tick { color: var(--muted); }
+  .done .text { color: var(--muted); }
+  .deps { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 12px;
+    font-size: 12.5px; color: var(--muted); }
+  button { font: inherit; cursor: pointer; }
+  .dep { font: 600 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--accent);
+    background: var(--chip); border: 1px solid var(--line); padding: 5px 8px; border-radius: 999px; }
+  .dep:hover { border-color: var(--accent); }
+  .peek { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 0 0 12px;
+    font-size: 13px; }
+  details { border-top: 1px solid var(--line); padding: 8px 0 2px; }
+  summary { cursor: pointer; font-weight: 600; }
+  .body { white-space: pre-wrap; color: var(--fg); margin: 6px 0 4px; font-size: 13px; }
+  .actions { display: flex; gap: 8px; margin-top: 12px; }
+  .action { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 7px 12px;
+    font-weight: 600; }
+  .action.secondary { background: var(--chip); color: var(--fg); border: 1px solid var(--line); }
+  .empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<div id="root" class="card"><div class="empty">Loading story…</div></div>
+<script type="application/json" id="story-actions">
+{
+  "status": {
+    "draft": [
+      {"label": "Refine {id}", "prompt": "Refine {id}: tighten its acceptance criteria and check it is ready."},
+      {"label": "Estimate {id}", "prompt": "Estimate {id} and record its size."}
+    ],
+    "refined": [
+      {"label": "Check {id} is ready", "prompt": "Check whether {id} meets the definition of ready, and mark it ready if it does."},
+      {"label": "Estimate {id}", "prompt": "Estimate {id} and record its size."}
+    ],
+    "ready": [
+      {"label": "Start {id}", "prompt": "Start {id}: write its kickoff test plan and move it to in progress."}
+    ],
+    "in-progress": [
+      {"label": "What's left on {id}?", "prompt": "Which acceptance criteria of {id} are still open, and what does each need?", "when": "some_open"},
+      {"label": "Accept {id}", "prompt": "Accept {id}: check the evidence for each criterion and mark it done.", "when": "all_met"}
+    ],
+    "done": [],
+    "split": [],
+    "archived": []
+  },
+  "blocked": [
+    {"label": "What blocks {id}?", "prompt": "What is blocking {id}, and what would unblock it?"},
+    {"label": "Propose unblocks", "prompt": "Propose ways to unblock {id}."}
+  ]
+}
+</script>
+<script>
+(() => {
+  "use strict";
+  // MCP Apps view protocol: JSON-RPC 2.0 over postMessage with the host window.
+  const PROTOCOL = "2026-01-26";
+  const root = document.getElementById("root");
+  const pending = new Map();
+  let nextId = 1;
+  let shown = null;
+
+  const post = (message) => window.parent.postMessage(message, "*");
+  const notify = (method, params) => post({ jsonrpc: "2.0", method, params: params || {} });
+  const request = (method, params) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve, reject });
+    post({ jsonrpc: "2.0", id, method, params: params || {} });
+  });
+
+  // Untrusted story text only ever reaches the page as text nodes.
+  const el = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  };
+  const clear = (node) => { while (node.firstChild) node.removeChild(node.firstChild); };
+
+  const TONES = {
+    done: "ok", accepted: "ok", ready: "info", "in-progress": "warn", review: "warn",
+    blocked: "bad", draft: "muted", rejected: "bad", cancelled: "muted",
+  };
+  const tone = (status) => "tone-" + (TONES[String(status || "").toLowerCase()] || "muted");
+
+  // "- [x] text" lines of a criteria section, with indented notes folded into the line above.
+  const criteria = (body) => {
+    const items = [];
+    for (const line of String(body || "").split("\n")) {
+      const match = /^\s*[-*]\s+\[( |x|X)\]\s+(.*)$/.exec(line);
+      if (match) items.push({ done: match[1] !== " ", text: match[2] });
+      else if (items.length && /^\s{2,}\S/.test(line)) items[items.length - 1].text += " " + line.trim();
+    }
+    return items;
+  };
+
+  // The actions of each state, from the policy the server serves with the card.
+  const POLICY = (() => {
+    try { return JSON.parse(document.getElementById("story-actions").textContent); }
+    catch (failure) { return { status: {}, blocked: [] }; }
+  })();
+  const FINISHED = new Set(["done", "split", "archived"]);
+  const fill = (template, id) => String(template).split("{id}").join(String(id));
+  // A blocked open story gets help to unblock it; otherwise its status's actions whose
+  // condition on the criteria holds.
+  const actionsFor = (status, blocked, items) => {
+    if (FINISHED.has(status)) return [];
+    const list = blocked ? POLICY.blocked : POLICY.status[status];
+    const allMet = items.length > 0 && items.every((item) => item.done);
+    return (list || []).filter((action) =>
+      !action.when || (action.when === "all_met" ? allMet : !allMet));
+  };
+
+  const section = (sections, names) =>
+    (sections || []).find((s) => names.includes(String(s.heading).toLowerCase()));
+
+  const applyContext = (context) => {
+    if (!context) return;
+    if (context.theme === "dark" || context.theme === "light") {
+      document.documentElement.dataset.theme = context.theme;
+    }
+    const variables = context.styles && context.styles.variables;
+    if (variables) {
+      for (const [name, value] of Object.entries(variables)) {
+        if (name.startsWith("--") && typeof value === "string") {
+          document.documentElement.style.setProperty(name, value);
+        }
+      }
+    }
+  };
+
+  const renderError = (error) => {
+    clear(root);
+    root.appendChild(el("div", "banner tone-bad", (error && error.code) || "error"));
+    root.appendChild(el("div", "body", (error && error.message) || "The story could not be read."));
+  };
+
+  const peek = async (id, repository, slot) => {
+    clear(slot);
+    slot.appendChild(el("div", "empty", "Reading " + id + "…"));
+    try {
+      const args = repository ? { id, repository } : { id };
+      const result = await request("tools/call", { name: "story_show", arguments: args });
+      const story = result && result.structuredContent;
+      clear(slot);
+      if (!story || story.error) {
+        slot.appendChild(el("div", "tone-bad", (story && story.error && story.error.message) || "Not found"));
+        return;
+      }
+      const fm = story.frontmatter || {};
+      const head = el("div", "top");
+      head.appendChild(el("span", "id", story.id));
+      head.appendChild(el("span", "pill " + tone(fm.status), fm.status || "unknown"));
+      slot.appendChild(head);
+      slot.appendChild(el("div", "", fm.title || ""));
+    } catch (failure) {
+      clear(slot);
+      slot.appendChild(el("div", "tone-bad", "The host did not run story_show."));
+    }
+  };
+
+  const render = (story) => {
+    shown = story;
+    clear(root);
+    const fm = story.frontmatter || {};
+    const labels = Array.isArray(fm.labels) ? fm.labels.map(String) : [];
+
+    const top = el("div", "top");
+    top.appendChild(el("span", "id", story.id || fm.id || "?"));
+    top.appendChild(el("span", "pill " + tone(fm.status), fm.status || "unknown"));
+    if (fm.type) top.appendChild(el("span", "pill tone-muted", fm.type));
+    root.appendChild(top);
+    root.appendChild(el("h1", "", fm.title || "Untitled story"));
+
+    const facts = el("div", "facts");
+    const fact = (label, value) => {
+      if (value === undefined || value === null || value === "") return;
+      const span = el("span", "", label + " ");
+      span.appendChild(el("b", "", value));
+      facts.appendChild(span);
+    };
+    fact("Size", fm.size);
+    fact("Epic", fm.epic);
+    fact("Repository", story.repository);
+    fact("Updated", fm.updated);
+    if (fm.remote_url || fm.remote) fact("Issue", "#" + (fm.remote || ""));
+    root.appendChild(facts);
+
+    if (labels.includes("blocked")) {
+      root.appendChild(el("div", "banner tone-bad", "Blocked"));
+    }
+    if (story.proposed && story.proposed.pr_url) {
+      root.appendChild(el("div", "banner tone-info", "A change to this story is open for review."));
+    }
+
+    const statement = section(story.sections, ["story", "question"]);
+    if (statement && statement.body.trim()) {
+      root.appendChild(el("p", "statement", statement.body.trim()));
+    }
+
+    const ac = section(story.sections, ["acceptance criteria", "exit criteria"]);
+    const items = criteria(ac && ac.body);
+    if (items.length) {
+      const met = items.filter((item) => item.done).length;
+      const progress = el("div", "progress");
+      progress.appendChild(el("span", "", ac.heading));
+      progress.appendChild(el("span", "", met + " of " + items.length + " met"));
+      root.appendChild(progress);
+      const bar = el("div", "bar");
+      const fill = el("span");
+      fill.style.width = Math.round((100 * met) / items.length) + "%";
+      bar.appendChild(fill);
+      root.appendChild(bar);
+      const list = el("ul", "criteria");
+      for (const item of items) {
+        const li = el("li", item.done ? "done" : "open");
+        li.appendChild(el("span", "tick", item.done ? "✓" : "○"));
+        li.appendChild(el("span", "text", item.text));
+        list.appendChild(li);
+      }
+      root.appendChild(list);
+    }
+
+    const deps = Array.isArray(fm.depends_on) ? fm.depends_on : [];
+    if (deps.length) {
+      const row = el("div", "deps", "Depends on");
+      const slot = el("div", "peek");
+      slot.hidden = true;
+      for (const dep of deps) {
+        const chip = el("button", "dep", dep);
+        chip.type = "button";
+        chip.addEventListener("click", () => { slot.hidden = false; peek(String(dep), story.repository, slot); });
+        row.appendChild(chip);
+      }
+      root.appendChild(row);
+      root.appendChild(slot);
+    }
+
+    const skip = new Set(["story", "question", "acceptance criteria", "exit criteria"]);
+    for (const part of story.sections || []) {
+      if (skip.has(String(part.heading).toLowerCase()) || !String(part.body).trim()) continue;
+      const details = el("details");
+      details.appendChild(el("summary", "", part.heading));
+      details.appendChild(el("div", "body", String(part.body).trim()));
+      root.appendChild(details);
+    }
+
+    const id = story.id || fm.id;
+    const status = String(fm.status || "").toLowerCase();
+    if (FINISHED.has(status)) {
+      const met = items.filter((item) => item.done).length;
+      const parts = [status.charAt(0).toUpperCase() + status.slice(1)];
+      const log = section(story.sections, ["changelog"]);
+      const when = new RegExp("^- (\\d{4}-\\d{2}-\\d{2}) set status=" + status, "m").exec((log && log.body) || "");
+      if (when) parts[0] += " " + when[1];
+      if (items.length) {
+        parts.push(met === items.length ? "all " + met + " criteria met" : met + " of " + items.length + " criteria met");
+      }
+      root.appendChild(el("div", "banner tone-" + (status === "done" ? "ok" : "muted"), parts.join(" · ")));
+    }
+    const chosen = actionsFor(status, labels.includes("blocked"), items);
+    if (chosen.length) {
+      const actions = el("div", "actions");
+      chosen.forEach((action, index) => {
+        const button = el("button", "action" + (index ? " secondary" : ""), fill(action.label, id));
+        button.type = "button";
+        const text = fill(action.prompt, id);
+        button.addEventListener("click", () =>
+          request("ui/message", { role: "user", content: [{ type: "text", text }] }).catch(() => {}));
+        actions.appendChild(button);
+      });
+      root.appendChild(actions);
+    }
+  };
+
+  const onResult = (params) => {
+    const content = params && params.structuredContent;
+    if (!content) return renderError({ message: "The result carried no story." });
+    if (params.isError || content.error) return renderError(content.error);
+    render(content);
+  };
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent) return;
+    const message = event.data;
+    if (!message || message.jsonrpc !== "2.0") return;
+    if (message.id !== undefined && pending.has(message.id) && !message.method) {
+      const waiter = pending.get(message.id);
+      pending.delete(message.id);
+      if (message.error) waiter.reject(message.error);
+      else waiter.resolve(message.result || {});
+      return;
+    }
+    switch (message.method) {
+      case "ui/notifications/tool-input":
+        if (!shown) { clear(root); root.appendChild(el("div", "empty", "Reading story…")); }
+        break;
+      case "ui/notifications/tool-result":
+        onResult(message.params);
+        break;
+      case "ui/notifications/host-context-changed":
+        applyContext(message.params);
+        break;
+      case "ui/resource-teardown":
+        if (message.id !== undefined) post({ jsonrpc: "2.0", id: message.id, result: {} });
+        break;
+      default:
+        if (message.id !== undefined && message.method) {
+          post({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Method not found" } });
+        }
+    }
+  });
+
+  new ResizeObserver(() => {
+    const box = document.documentElement.getBoundingClientRect();
+    notify("ui/notifications/size-changed", { width: Math.ceil(box.width), height: Math.ceil(box.height) });
+  }).observe(document.documentElement);
+
+  request("ui/initialize", {
+    protocolVersion: PROTOCOL,
+    appInfo: { name: "story-time-card", version: "0.1.0" },
+    appCapabilities: {},
+  }).then((result) => {
+    applyContext(result && result.hostContext);
+    notify("ui/notifications/initialized", {});
+  }).catch(() => notify("ui/notifications/initialized", {}));
+})();
+</script>
+</body>
+</html>

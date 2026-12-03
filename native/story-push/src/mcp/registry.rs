@@ -281,7 +281,7 @@ pub(super) fn branch_ok(name: &str) -> bool {
 mod tests {
     use super::*;
 
-    const TWO: &str = "org = \"varsity\"\nfetch_ttl_seconds = 30\n[[repo]]\nkey = \"core\"\nclone = \"https://github.com/o/core.git\"\nforge = \"github\"\ndefault_branch = \"main\"\nprefixes = [\"VC\", \"ST\"]\n[[repo]]\nkey = \"web\"\nclone = \"https://github.com/o/web.git\"\nforge = \"github\"\nprefixes = [\"VE\"]\n";
+    const TWO: &str = "org = \"example\"\nfetch_ttl_seconds = 30\n[[repo]]\nkey = \"core\"\nclone = \"https://github.com/o/core.git\"\nforge = \"github\"\ndefault_branch = \"main\"\nprefixes = [\"VC\", \"ST\"]\n[[repo]]\nkey = \"web\"\nclone = \"https://github.com/o/web.git\"\nforge = \"github\"\nprefixes = [\"VE\"]\n";
 
     #[test]
     fn a_registry_lists_each_repository_with_its_prefixes() {
@@ -297,13 +297,13 @@ mod tests {
     #[test]
     fn a_repository_takes_its_own_org_or_the_top_level_org() {
         let one = Registry::parse(TWO).unwrap();
-        assert_eq!(one.repos[0].org, "varsity");
-        assert_eq!(one.repos[1].org, "varsity");
+        assert_eq!(one.repos[0].org, "example");
+        assert_eq!(one.repos[1].org, "example");
         let two = Registry::parse(&TWO.replace("key = \"web\"", "key = \"web\"\norg = \"teddy\""))
             .unwrap();
-        assert_eq!(two.repos[0].org, "varsity");
+        assert_eq!(two.repos[0].org, "example");
         assert_eq!(two.repos[1].org, "teddy");
-        let none = Registry::parse(&TWO.replace("org = \"varsity\"\n", "")).unwrap();
+        let none = Registry::parse(&TWO.replace("org = \"example\"\n", "")).unwrap();
         assert_eq!(none.repos[0].org, "default");
     }
 
@@ -314,7 +314,7 @@ mod tests {
         assert!(
             message.contains("repo web")
                 && message.contains("ST")
-                && message.contains("repo core of org varsity"),
+                && message.contains("repo core of org example"),
             "{message}"
         );
         let apart = shared.replace("key = \"web\"", "key = \"web\"\norg = \"teddy\"");
@@ -332,7 +332,7 @@ mod tests {
             "{}",
             refused(&bad)
         );
-        assert!(refused(&TWO.replace("org = \"varsity\"", "org = 7")).contains("the registry: org"));
+        assert!(refused(&TWO.replace("org = \"example\"", "org = 7")).contains("the registry: org"));
     }
 
     #[test]
@@ -415,7 +415,7 @@ mod tests {
 
     #[test]
     fn plain_http_to_a_gitea_host_needs_allow_http_unless_the_host_is_loopback() {
-        let lan = "http://192.168.1.56:30003/team-teddy/xanthos.git";
+        let lan = "http://192.168.0.10:30003/example-org/example-repo.git";
         let message = refused(&gitea(lan, ""));
         assert!(
             message.contains("repo web") && message.contains("allow_http"),

@@ -9,6 +9,48 @@ The layout follows [tstack](https://github.com/t3dotgg/tstack) and
 job, call each other by name, and hand the deterministic parts to a tested
 script. Here the subject is the story lifecycle, from idea to accepted.
 
+## Quickstart
+
+One path from nothing to your first story. It needs no tracker account and no token.
+
+### Prerequisites
+
+- [git](https://git-scm.com/) and a git repository to keep the backlog in.
+- [Rust and Cargo](https://rustup.rs/) to build the `story` command. Node is not needed.
+
+### Steps
+
+Install `story` once, from a checkout of this repository:
+
+```bash
+cargo install --path native/story-push --locked
+```
+
+Then, in your own repository:
+
+```bash
+story init
+story new --title "Export invoices as CSV" --statement "As a billing admin, I want invoices exported as CSV, so that I can reconcile them." --ac "Given an invoice, when I export it, then a CSV row is written"
+story list
+```
+
+`story init` writes `.story-time/settings.json` with `tracker: files` and `sync: off`, so nothing leaves your machine. `story new` files the story in `backlog/ST-001.md`.
+
+### Success
+
+`story list` shows the draft you created:
+
+```
+ID      Status  Size  Title
+ST-001  draft   -     Export invoices as CSV
+```
+
+### Next
+
+- Use the skills from Claude Code or Codex: [Installer](#installer-claude-code-codex-or-both).
+- Mirror stories to GitHub, Gitea or Azure DevOps issues: [Pushing to GitHub, Gitea, and Azure DevOps](#pushing-to-github-gitea-and-azure-devops).
+- Serve the backlog to agents: [MCP server](#mcp-server).
+
 ## Skills
 
 | Skill | Say | What it does |
@@ -56,8 +98,64 @@ of them.
 
 ## Install
 
+### Quick install with npx
+
+One command installs the skills for Claude Code, Codex, or both. It needs
+Node 20 or later and no checkout or Rust toolchain.
+
+From GitHub, which always works and runs the default branch:
+
+```bash
+npx github:Team-Teddy-Development/story-time
+```
+
+From npm, once a release is published (see [Publishing to npm](#publishing-to-npm)):
+
+```bash
+npx story-time
+```
+
+In a terminal it asks which agents, whether to install for you (user) or for
+one repository (project), and which repository, then confirms before writing.
+Without a terminal, or for scripts and CI, pass the answers as flags:
+
+```bash
+npx story-time --agent all --yes                                # both agents, user scope
+npx story-time --agent claude --scope project --project ./app   # app/.claude/skills
+npx story-time --agent codex --dry-run                          # print the plan only
+npx story-time --agent all --force                              # update installed skills
+npx story-time --agent all --uninstall                          # remove them
+```
+
+It installs into the same folders as `story-install-skills` (table below) and
+skips the skill test suite. It refuses to replace installed story-time skills
+without `--force` (or a yes in the terminal), and it never touches other
+skills. Each skill is copied as a saga step: if one copy fails, the run removes
+what it copied and restores what it replaced. Run `npx story-time --help` for
+every flag.
+
+The skills call the native `story` CLI, which npx does not install. Install
+it with Rust:
+
+```bash
+cargo install --locked --git https://github.com/Team-Teddy-Development/story-time story-time-native --bin story
+```
+
+### Publishing to npm
+
+`.github/workflows/npm-publish.yml` publishes the package that `npx story-time`
+runs. It needs one setup step: create an npm automation token and add it as the
+repository secret `NPM_TOKEN` (Settings > Secrets and variables > Actions).
+Then bump `version` in `package.json` and both plugin manifests, and publish a
+GitHub release tagged `v<version>`. The workflow checks that the tag matches,
+runs `npm test`, and runs `npm publish --provenance --access public`. Without
+`NPM_TOKEN` it tests and skips the publish with a notice. It can also be run
+by hand from the Actions tab.
+
+### Native CLI and one-step release install
+
 Native `story init`, `story push`, `story adopt preview`, `story plan`,
-`story config`, `story show`, `story list`, `story lint`, `story stats`, `story secret`, `story issues`, `story note`, `story set`, `story split`, `story sprint`, `story forecast`, `story estimates`, `story burndown`, `story burnup`, `story new`, `story rank`, `story assignment`, `story machine`, `story mcp`, `story export`, `story table`, `story judge`, `story group`, `story taxonomy`, `story check-pr`, `story sync-merge`, `story help`, and `story metrics` require Rust and Cargo. No command requires Node.
+`story config`, `story show`, `story list`, `story lint`, `story stats`, `story secret`, `story issues`, `story note`, `story set`, `story split`, `story sprint`, `story forecast`, `story estimates`, `story burndown`, `story burnup`, `story new`, `story rank`, `story pr-plan`, `story assignment`, `story machine`, `story mcp`, `story export`, `story table`, `story judge`, `story group`, `story taxonomy`, `story check-pr`, `story sync-merge`, `story toil`, `story help`, `story released`, and `story metrics` require Rust and Cargo. No command requires Node.
 
 To install a release on a machine in one step, run this from the repository root:
 
@@ -243,8 +341,7 @@ handles it. You can pin the model with `"jev": { "model": "jev-1.13.0" }` in
 `settings.json`, and the CLI rejects any other `jev` key, so a key can't end
 up in that file.
 
-The Jev client follows the contract your org already runs in production
-(`varsity-engine`, `lib/pdca/jev-*`):
+The Jev client follows a contract already proven in production:
 - **Endpoint.** It talks only to `https://api.typesafe.ai`, with a Bearer key. It refuses redirects,
   because a redirect would re-send the request body to another origin.
 - **Retries and auth.** Requests time out after 10 s. 408, 429, 5xx, timeouts and transport errors get three attempts, honouring `retry-after`.
@@ -374,6 +471,8 @@ With `--graph`, the server also offers `story_graph_sync` and `story_graph`. The
 NEO4J_PASSWORD=... story mcp --root <repo> --graph --neo4j-url http://127.0.0.1:7474 --neo4j-user neo4j --neo4j-password-env NEO4J_PASSWORD [--neo4j-database neo4j]
 ```
 
+The server declares the MCP Apps extension (`capabilities.extensions["io.modelcontextprotocol/ui"]`), and `story_show` names a story card view through it (`_meta.ui.resourceUri` is `ui://story-time/story-card.html` on the tool and on each successful result, read with `resources/read`). Claude caches a connector's tool list, so after a deploy that changes a view, remove and add the connector again, or reconnect it, before you test. A host that renders MCP Apps, such as Claude Desktop or claude.ai, shows the result as a card; other hosts, including Claude Code in a terminal, read the same JSON as before. The card loads nothing from the network and reaches story-time only through the host. ST-233 records the design and which tools should get a view next ([spike](docs/spikes/ST-233-generative-ui.md)).
+
 ### Hosted MCP over HTTP
 
 `story mcp --http` serves the same tools at `POST /mcp` ([ADR 0007](docs/adr/0007-hosted-story-mcp.md)). It needs a clients file and refuses to start without one.
@@ -390,7 +489,7 @@ id = "agent-a"
 token_sha256 = "<64 lowercase hexadecimal digits>"
 scopes = ["read", "write"]   # read, write, comment
 prefixes = ["ST"]            # optional; limits write and comment to these story prefixes
-orgs = ["varsity"]           # optional; limits each scope to the repositories of these orgs
+orgs = ["example"]           # optional; limits each scope to the repositories of these orgs
 url_token = true             # optional; this client can give its token in the URL path
 ```
 
@@ -438,32 +537,32 @@ story mcp --http 0.0.0.0:8080 --registry <registry.toml> --data <dir> --clients 
 ```
 
 ```toml
-org = "varsity"                 # optional; the org of each repository that names none
+org = "example"                 # optional; the org of each repository that names none
 fetch_ttl_seconds = 30          # optional; 30 is the default
 [[repo]]
-key = "varsity-core"
-clone = "https://github.com/Varsity-Engine/varsity-core.git"
+key = "example-core"
+clone = "https://github.com/Example-Org/example-core.git"
 forge = "github"                # "github" or "gitea"
 default_branch = "main"         # optional; the default is the HEAD of the remote
 prefixes = ["VC", "ST"]         # every story prefix of this repository
 [[repo]]
-key = "varsity-web"
-clone = "https://github.com/Varsity-Engine/varsity-web.git"
+key = "example-web"
+clone = "https://github.com/Example-Org/example-web.git"
 forge = "github"
 prefixes = ["VE"]
 [[repo]]
 key = "story-time"
-org = "team-teddy"              # optional; this repository is in another org
+org = "tools"                   # optional; this repository is in another org
 clone = "https://github.com/Team-Teddy-Development/story-time.git"
 forge = "github"
-prefixes = ["ST"]               # another org can declare a prefix that `varsity` also has
+prefixes = ["ST"]               # another org can declare a prefix that `example` also has
 [[repo]]
-key = "xanthos"
-org = "team-teddy"
-clone = "http://192.168.1.56:30003/team-teddy/xanthos.git"
+key = "example-repo"
+org = "tools"
+clone = "http://192.168.0.10:30003/example-org/example-repo.git"
 forge = "gitea"
 allow_http = true               # needed for plain http to a host that is not loopback
-prefixes = ["XAN"]
+prefixes = ["EX"]
 ```
 
 One server can hold several orgs. A repository names its `org`, or takes the top-level one; with neither, its org is `default`. An org is a boundary for links:
@@ -471,6 +570,7 @@ One server can hold several orgs. A repository names its `org`, or takes the top
 - A link between stories resolves only inside one org. `story_lint`, `story_update`, and `story_graph` do not look in a repository of another org.
 - Two orgs can declare the same prefix. Two repositories of one org cannot.
 - A repository `key` is unique in the whole file, so each tool takes `repository` and no org.
+- A call that names a story `id` and no `repository` goes to the repository that declares the id's prefix, among those the client may use. When several declare it, it goes to the one that holds the story; when several hold it, the call fails with `repository_ambiguous` and lists them in `details.repositories`.
 - A client token uses every registered repository, unless its entry in the clients file has `orgs`. Give a client of one org an entry with `orgs`.
 
 The server refuses to start when an entry names a `forge` other than `github` and `gitea`, when a `gitea` entry has a plain `http://` clone to a host that is not loopback and no `allow_http = true`, when a `github` entry sets `allow_http`, when two repositories of one org declare one prefix, when two entries have one key, when an org is not a lowercase key, or when it cannot write the data directory. What a client sees:
@@ -486,7 +586,7 @@ The server refuses to start when an entry names a `forge` other than `github` an
 A registry can name the org's home repository: the registered repository whose `repos.toml` lists each repository of the org as a `[[repo]]` card with at least a `key`. Two optional top-level keys turn on three read-only tools:
 
 ```toml
-home = "varsity-home"            # the key of a [[repo]] in this registry
+home = "example-home"            # the key of a [[repo]] in this registry
 home_bundle = ".claude/home"     # optional; the folder each repository vendors from home
 ```
 
@@ -515,7 +615,7 @@ With `--gitea-token-file`, the server can also read and resolve comments on Gite
 
 #### Writes: one branch and one pull request for each story
 
-A registry server has no working tree, so it does not change a story file in place. With the GitHub App flags (for `github` entries) or `--gitea-token-file` (for `gitea` entries), a client with the `write` scope has `story_update`, `story_note`, and `story_create`. Without either, a registry server has no write tool.
+A registry server has no working tree, so it does not change a story file in place. With the GitHub App flags (for `github` entries) or `--gitea-token-file` (for `gitea` entries), a client with the `write` scope has `story_update`, `story_note`, `story_edit_criteria` (replaces the Acceptance Criteria section only, ST-174), and `story_create`. `story_update` also takes `sections`, which adds or replaces Story, Acceptance Criteria, Test Plan, Out of Scope, Notes and To plan and logs one `edited sections ...` line; Changelog and Evidence are never writable, and a done, split or archived story is refused (ST-208, ST-178). Without either, a registry server has no write tool.
 
 - Each write is one commit on the branch `story-time/<ID>`. The author is the App's bot, and the trailer `Requested-by:` names the client.
 - The server pushes with `--force-with-lease`. When the branch moved at the remote, the call returns `conflict` and pushes nothing.
@@ -524,6 +624,7 @@ A registry server has no working tree, so it does not change a story file in pla
 - While the pull request is open, `story_show` returns `proposed` with `ref`, `content_sha256`, and `pr_url`. Send that `content_sha256` as `expected_sha256` for the next write, and read the branch with `ref`.
 - When the pull request is closed or merged, the next write starts from the default branch and replaces the old branch.
 - `story_create` takes an id above every id on every branch, so two open pull requests do not carry one id.
+- The `images` of `story_create` are committed on the same branch, under `<backlogDir>/assets/<ID>/`.
 - When GitHub does not open the pull request, the server removes the branch it pushed and returns the retryable error `forge_unavailable`.
 
 The App needs the permissions `Contents: write` and `Pull requests: write` on each registered repository.
@@ -568,6 +669,8 @@ node skills/story-time/scripts/story.mjs help
 
 ```
 story new --title "Reset password via emailed link" --statement "As a …, I want …, so that …." --ac "Given …, when …, then …"
+story new --title "Fix the chart legend" --image ~/shots/legend.png   # saved to backlog/assets/<ID>/, linked under ## Images
+story set ST-001 --image ~/shots/after.png                       # add an image to an existing story
 story lint                   # INVEST / Definition of Ready, exit 1 on errors
 story rank --limit 5         # WSJF over ready, unblocked stories
 story set ST-001 size=3 value=8 time_criticality=5 risk_reduction=3 --note "poker 3/3/5"
@@ -654,11 +757,14 @@ before its implementation (see `git log`). Keep it that way.
 npm test
 ```
 
-Two suites:
+The suites:
 
 - `skills/story-time/scripts/test/`: domain, repository contract, saga,
   use cases, CLI end-to-end.
-- `test/install.test.mjs`: the installer, against a temp `$HOME`, for both agents.
+- `installer/test/`: the npx installer. Domain plan, the SkillFileSystem
+  contract on memory and disk, the install use case and its saga rollback,
+  the terminal prompter, the bin against a temp `$HOME`, and the npm package
+  contents.
 - `test/skills.test.mjs`: the skill library itself. Expected skill set, valid
   frontmatter with a "Use when" trigger, Codex `agents/openai.yaml`, links that resolve, cross-references
   to skills that exist, length limits, README coverage, Claude and Codex plugin manifests.

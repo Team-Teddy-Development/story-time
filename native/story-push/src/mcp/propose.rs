@@ -8,11 +8,11 @@
 use super::{
     accept_in, blocked,
     caller::Caller,
-    create_in, fail, io_error, note_in, refused, registry, update_in,
+    create_in, edit_criteria_in, fail, io_error, note_in, refused, registry, update_in,
     workspace::{Pushed, Workspace, Writing},
     Root, Server, ToolError,
 };
-use crate::{lenient_story::Js, next_id, valid_id};
+use crate::{lenient_story::Js, next_id, story_images, valid_id};
 use serde_json::{json, Map, Value};
 use std::{collections::BTreeMap, fs, io, path::Path};
 
@@ -22,6 +22,7 @@ pub(super) fn handles(tool: &str) -> bool {
         tool,
         "story_update"
             | "story_note"
+            | "story_edit_criteria"
             | "story_create"
             | "story_accept"
             | "story_mark_blocked"
@@ -30,7 +31,9 @@ pub(super) fn handles(tool: &str) -> bool {
     )
 }
 
-/// The bytes of each story file in `dir`, by file name.
+/// The bytes of each story file in `dir`, by file name, and of each asset under
+/// `dir/assets/<ID>/` by its path relative to `dir` (ST-218), so a commit carries the images
+/// that a write added beside its story.
 fn story_files(dir: &Path) -> Result<BTreeMap<String, Vec<u8>>, ToolError> {
     let mut files = BTreeMap::new();
     let entries = match fs::read_dir(dir) {
@@ -45,6 +48,37 @@ fn story_files(dir: &Path) -> Result<BTreeMap<String, Vec<u8>>, ToolError> {
         };
         let bytes = fs::read(dir.join(name)).map_err(|_| io_error("read story file"))?;
         files.insert(name.to_owned(), bytes);
+    }
+    let assets = dir.join(story_images::ASSETS);
+    let folders = match fs::read_dir(&assets) {
+        Ok(folders) => folders,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(files),
+        Err(_) => return Err(io_error("list assets")),
+    };
+    for folder in folders {
+        let folder = folder.map_err(|_| io_error("list assets"))?;
+        let Some(id) = folder
+            .file_name()
+            .to_str()
+            .filter(|id| valid_id(id))
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        if !folder.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        for file in fs::read_dir(folder.path()).map_err(|_| io_error("list assets"))? {
+            let file = file.map_err(|_| io_error("list assets"))?;
+            let Some(name) = file.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if !file.file_type().is_ok_and(|t| t.is_file()) {
+                continue;
+            }
+            let bytes = fs::read(file.path()).map_err(|_| io_error("read asset"))?;
+            files.insert(format!("{}/{id}/{name}", story_images::ASSETS), bytes);
+        }
     }
     Ok(files)
 }
@@ -73,7 +107,6 @@ pub(super) fn proposed_schema() -> Value {
     let text = json!({"type": "string"});
     json!({
         "type": ["object", "null"],
-        "additionalProperties": false,
         "required": ["ref", "content_sha256", "pr_url"],
         "properties": {"ref": text, "content_sha256": text, "pr_url": text},
     })
@@ -191,6 +224,7 @@ pub(super) fn run(
         let written = match tool {
             "story_update" => update_in(server, &repo, args),
             "story_note" => note_in(&repo, args),
+            "story_edit_criteria" => edit_criteria_in(&repo, args),
             "story_accept" => accept_in(&repo, args),
             "story_mark_blocked" => blocked::mark_in(&repo, args),
             "story_propose_unblocks" => {
@@ -228,6 +262,7 @@ pub(super) fn run(
         let subject = match tool {
             "story_update" => "update the story",
             "story_note" => "add a note",
+            "story_edit_criteria" => "edit the acceptance criteria",
             "story_accept" => "record acceptance",
             "story_mark_blocked" => "mark the story blocked",
             "story_propose_unblocks" => "propose unblock stories",

@@ -122,6 +122,13 @@ impl Report {
     fn fail(&mut self, target: String, error: TrackerError) {
         self.failed.push((target, error.kind, error.message));
     }
+    /// Whether `target` already failed for good in this run, such as a card linked to a pull
+    /// request (ST-209). Its merge comment would fail the same way, so it is not attempted.
+    fn failed_permanently(&self, target: &str) -> bool {
+        self.failed
+            .iter()
+            .any(|(t, kind, _)| t == target && *kind == ErrorKind::Permanent)
+    }
     fn text(&self) -> String {
         let mut out = String::new();
         for id in &self.updated {
@@ -250,6 +257,18 @@ fn mirror(repo: &Repo, tracker: &mut dyn MergeTracker, id: &str, report: &mut Re
     }
 }
 
+/// Whether `id` differs between `start` and HEAD only in what push writes for its own records
+/// (`tracker_hash`, `remote_url`, `updated`, the changelog), so its issue needs no update.
+fn only_bookkeeping_changed(repo: &Repo, start: &str, id: &str) -> bool {
+    let at = |rev: &str| repo.card_at(rev, id).as_deref().and_then(parse_card);
+    match (at(start), at("HEAD")) {
+        (Some(before), Some(now)) => {
+            crate::fingerprint::content(&before) == crate::fingerprint::content(&now)
+        }
+        _ => false,
+    }
+}
+
 struct Settings<'a> {
     workflow: &'a str,
     branch: Option<&'a str>,
@@ -321,6 +340,8 @@ fn sync(repo: &Repo, tracker: &mut dyn MergeTracker, settings: &Settings, report
         Err(e) => return report.fail("range".into(), e),
     };
     let in_range: BTreeSet<&str> = commits.iter().map(String::as_str).collect();
+    // Commits with no pull request, each with the cards it changed.
+    let mut unpulled: Vec<(String, BTreeSet<String>)> = Vec::new();
     // Merged pull requests whose merge commit is in the range.
     let mut pulls: BTreeMap<u64, MergedPull> = BTreeMap::new();
     for sha in &commits {
@@ -337,7 +358,8 @@ fn sync(repo: &Repo, tracker: &mut dyn MergeTracker, settings: &Settings, report
                     })
                     .collect();
                 if kept.is_empty() {
-                    let changed = git(
+                    // ST-164: count the cards this commit had mirrored once mirroring is done.
+                    match git(
                         repo.root,
                         &[
                             "diff",
@@ -348,13 +370,12 @@ fn sync(repo: &Repo, tracker: &mut dyn MergeTracker, settings: &Settings, report
                             "--",
                             &repo.dir,
                         ],
-                    )
-                    .map(|out| card_ids(&out, &repo.dir, &repo.prefix).len())
-                    .unwrap_or(0);
-                    let noun = if changed == 1 { "card" } else { "cards" };
-                    report.notes.push(format!(
-                        "no pull request for {sha}; mirrored {changed} {noun}"
-                    ));
+                    ) {
+                        Ok(out) => {
+                            unpulled.push((sha.clone(), card_ids(&out, &repo.dir, &repo.prefix)))
+                        }
+                        Err(e) => report.fail(format!("commit {sha}"), e),
+                    }
                 }
                 for p in kept {
                     pulls.insert(p.number, p);
@@ -399,7 +420,19 @@ fn sync(repo: &Repo, tracker: &mut dyn MergeTracker, settings: &Settings, report
     let mut selected: BTreeSet<String> = changed.clone();
     selected.extend(named_ids.iter().cloned());
     for id in &selected {
+        // ST-221: a card whose range changed only push bookkeeping is already on its issue.
+        if !named_ids.contains(id) && only_bookkeeping_changed(repo, &start, id) {
+            report.skipped.push((id.clone(), "unchanged".into()));
+            continue;
+        }
         mirror(repo, tracker, id, report);
+    }
+    for (sha, ids) in &unpulled {
+        let mirrored = ids.iter().filter(|id| report.updated.contains(id)).count();
+        let noun = if mirrored == 1 { "card" } else { "cards" };
+        report.notes.push(format!(
+            "no pull request for {sha}; mirrored {mirrored} {noun}"
+        ));
     }
     // Merge comments: one per PR on each issue it names.
     for (number, refs) in &named {
@@ -407,6 +440,12 @@ fn sync(repo: &Repo, tracker: &mut dyn MergeTracker, settings: &Settings, report
         let marker = format!("<!-- story-time:v1:merge-sync={sha} -->");
         let body = format!("Merged in #{number} ({sha})");
         for r in refs {
+            if r.id
+                .as_deref()
+                .is_some_and(|id| report.failed_permanently(id))
+            {
+                continue;
+            }
             let card_remote = match &r.id {
                 Some(id) => repo
                     .card_at("HEAD", id)
@@ -437,6 +476,8 @@ fn sync(repo: &Repo, tracker: &mut dyn MergeTracker, settings: &Settings, report
                         if !selected.contains(&id) {
                             mirror(repo, tracker, &id, report);
                         }
+                        // ST-163: the merge comment covers this card, so it gets no state comment.
+                        named_ids.insert(id);
                     }
                     Ok(None) => {
                         report

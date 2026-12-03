@@ -23,3 +23,8 @@ reqwest = { version = "0.12.28", default-features = false, features = ["blocking
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 regex-lite = "0.1.9"
 tiny_http = "0.12.0"
+
+# ST-144: tiny_http 0.12.0 (the newest release) with one fix to its connection thread pool;
+# see vendor/tiny_http/VENDORED.md. Drop this patch when an upstream release carries the fix.
+[patch.crates-io]
+tiny_http = { path = "vendor/tiny_http" }

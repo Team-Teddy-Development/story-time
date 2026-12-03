@@ -207,7 +207,7 @@ fn structured(result: &Value) -> &Value {
 }
 
 fn error_code(result: &Value) -> String {
-    result["structuredContent"]["error"]["code"]
+    common::body(result)["error"]["code"]
         .as_str()
         .unwrap_or_default()
         .to_owned()
@@ -353,7 +353,7 @@ fn propose_refuses_over_split_and_duplicate() {
     );
     assert_eq!(error_code(&err), "duplicate_unblocks", "{err}");
     assert_eq!(
-        err["structuredContent"]["error"]["details"]["open_unblocks"],
+        common::body(&err)["error"]["details"]["open_unblocks"],
         json!(["ST-021"])
     );
 }
@@ -439,7 +439,7 @@ fn past_the_depth_cap_mark_and_propose_steer_to_escalation() {
         json!({"id": "ST-102", "expected_sha256": fixture.sha("ST-102"), "unblocks": one}),
     );
     assert_eq!(error_code(&err), "depth_exceeded", "{err}");
-    let details = &err["structuredContent"]["error"]["details"];
+    let details = &common::body(&err)["error"]["details"];
     assert_eq!(details["depth"], 2);
     assert!(
         details["next_steps"].to_string().contains("Escalate"),
@@ -646,3 +646,5 @@ fn render_card_includes_blocked_label() {
     let labels = card["labels"].as_array().unwrap();
     assert!(labels.iter().any(|l| l == "blocked"), "{card}");
 }
+
+mod common;

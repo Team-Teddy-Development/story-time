@@ -1,6 +1,6 @@
 # Hosted cross-repo story-time MCP
 
-*   **Author:** Eric Jernigan
+*   **Author:** Story Time maintainers
 *   **Status:** Proposed
 *   **Date:** 2026-11-15
 *   **Story:** ST-128 ([#289](https://github.com/Team-Teddy-Development/story-time/issues/289)). Its Notes section records every owner and Jev decision in this document.
@@ -15,8 +15,8 @@ story-time keeps agile stories as markdown files in each repository, at `backlog
 
 This design makes that server usable from anywhere, across all the repositories of one org. It adds four capabilities:
 
-1. **HTTP access.** An HTTP endpoint at `storytime.teamteddy.net/mcp` on the coffee cluster, behind the team's Cloudflare tunnel. Each client gets its own token.
-2. **Cross-repo links.** Links between stories in different repositories of the same org, for example from varsity-web (VE) to varsity-core (VC). The links are written in frontmatter and stored in Neo4j, which is the core graph store.
+1. **HTTP access.** An HTTP endpoint at `story.example.com/mcp` on the cluster, behind the team's Cloudflare tunnel. Each client gets its own token.
+2. **Cross-repo links.** Links between stories in different repositories of the same org, for example from example-web (VE) to example-core (VC). The links are written in frontmatter and stored in Neo4j, which is the core graph store.
 3. **Comment tools.** Tools that list the comments on a story's tracker issue and mark them resolved.
 4. **Edits on the server.** Each edit lands as a branch and a pull request, so story changes still go through review.
 
@@ -24,18 +24,18 @@ This design makes that server usable from anywhere, across all the repositories 
 
 **Terms used in this document:**
 
-*   **Coffee cluster:** The team's Kubernetes cluster. Argo CD deploys it from the Gitea repository `team-teddy/coffee-apps`.
-*   **`cc_deploy` and `cc_rollback`:** Tools of the `coffee-cluster-mcp` server. They pin an image tag in coffee-apps through a PR and wait for Argo CD to report the app as healthy.
+*   **Cluster:** The team's Kubernetes cluster. Argo CD deploys it from the Gitea repository `example-org/deploy-config`.
+*   **`cc_deploy` and `cc_rollback`:** Tools of the `the cluster deploy MCP` server. They pin an image tag in deploy-config through a PR and wait for Argo CD to report the app as healthy.
 *   **Registry org:** The set of repositories in one registry file.
-*   **Forge org:** A GitHub owner. Both Varsity repositories are in one forge org, `Varsity-Engine`. A registry org can span several forge orgs, so the server gets a token for each one.
+*   **Forge org:** A GitHub owner. Both Example repositories are in one forge org, `Example-Org`. A registry org can span several forge orgs, so the server gets a token for each one.
 *   **Jev:** TypeSafe Jev, a typed-judgment service. A Jev score is its probability (0 to 1) that a choice is the best one, given the evidence it received.
 
 ## Problem Statement
 
-**Agents cannot see across repositories.** Varsity work is split between varsity-core and varsity-web.
+**Agents cannot see across repositories.** Example work is split between example-core and example-web.
 
 *   64 of the 313 VC story files mention VE stories, 157 times in total.
-*   The mentions are only prose, such as "Paired varsity-web story for VC-109: [VE-046]".
+*   The mentions are only prose, such as "Paired example-web story for VC-109: [VE-046]".
 *   No VE file links back.
 
 No tool can answer "which web stories wait on this core story?" To answer that today, an agent clones both repositories and searches the prose with grep.
@@ -46,7 +46,7 @@ No tool can answer "which web stories wait on this core story?" To answer that t
 
 ## Goals
 
-*   **G1. Hosted access.** An authorized MCP client calls `https://storytime.teamteddy.net/mcp`. It lists, shows, and lints stories in any registered repository without a local checkout. Each response names the repository, the commit SHA, and the time of the last fetch it used.
+*   **G1. Hosted access.** An authorized MCP client calls `https://story.example.com/mcp`. It lists, shows, and lints stories in any registered repository without a local checkout. Each response names the repository, the commit SHA, and the time of the last fetch it used.
 *   **G2. Cross-repo links.** A story can name a story in another repository of the same registry org. It does this in `depends_on` or `relates_to`, with a bare ID such as `VC-109`. Lint accepts the link when exactly one repository declares that prefix. Lint rejects the link when the ID does not exist or the prefix is ambiguous.
 *   **G3. Graph queries across the org.** A client asks Neo4j, through `story_graph`, which stories depend on a story or which stories it depends on, across repositories. The answer names the commit SHAs it was synced from.
 *   **G4. Comments.** A client can list the comments on a story's GitHub issue, each marked resolved or unresolved. The client can resolve a comment by posting a reply that says what changed. Only the server's bot account can create the resolved state.
@@ -70,7 +70,7 @@ No tool can answer "which web stories wait on this core story?" To answer that t
 ## Open Questions
 
 *   **Freshness bound.** The working assumption is a 30-second fetch TTL as a config value, with `fetched_at` on every response. The owner can change it after S1.
-*   **GitHub egress from coffee pods.** The S1 cluster check proves it. No other slice depends on it before S1.
+*   **GitHub egress from cluster pods.** The S1 cluster check proves it. No other slice depends on it before S1.
 
 Decisions taken while drafting this design:
 
@@ -85,8 +85,8 @@ The decision record is in ST-128.
 
 ### CUJ 1: Read a story from anywhere
 
-*   **Given**: A client holds a token with the `read` scope, and varsity-core is registered.
-*   **When**: The client calls `story_show` with `repository: "varsity-core"` and `id: "VC-109"`.
+*   **Given**: A client holds a token with the `read` scope, and example-core is registered.
+*   **When**: The client calls `story_show` with `repository: "example-core"` and `id: "VC-109"`.
 *   **Then**: The response contains:
     *   the frontmatter and the body;
     *   `content_sha256`;
@@ -96,7 +96,7 @@ The decision record is in ST-128.
 
 ### CUJ 2: Find cross-repo blockers
 
-*   **Given**: On varsity-web's default branch, `VE-046` has `depends_on: [VC-109]` and `relates_to: [VC-110]`.
+*   **Given**: On example-web's default branch, `VE-046` has `depends_on: [VC-109]` and `relates_to: [VC-110]`.
 *   **When**: A client calls `story_graph` for `VC-109` with `direction: "dependents"`.
 *   **Then**:
     *   The result includes `VE-046`, with its repository.
@@ -145,12 +145,12 @@ The decision record is in ST-128.
 
 ### Shape
 
-This design adds one process: `story mcp --http` in the existing `story` binary. The process runs in one pod on the coffee cluster with a Neo4j sidecar.
+This design adds one process: `story mcp --http` in the existing `story` binary. The process runs in one pod on the cluster with a Neo4j sidecar.
 
-stdio and HTTP share one dispatch function and one tool table, so no tool can exist on only one transport. The Ingress and ExternalSecret layout follows `coffee-cluster-mcp`. The Neo4j sidecar follows taskgraph.
+stdio and HTTP share one dispatch function and one tool table, so no tool can exist on only one transport. The Ingress and ExternalSecret layout follows `the cluster deploy MCP`. The Neo4j sidecar follows taskgraph.
 
 ```text
- MCP client ──HTTPS──> Cloudflare tunnel ──> nginx Ingress (storytime.teamteddy.net)
+ MCP client ──HTTPS──> Cloudflare tunnel ──> nginx Ingress (story.example.com)
                                                    │  /mcp, /healthz, /readyz
                                                    ▼
  ┌──────────────────────── pod: story-time (replicas: 1, Recreate) ─────────────┐
@@ -164,7 +164,7 @@ stdio and HTTP share one dispatch function and one tool table, so no tool can ex
  └──────────────────────────────────────────────────────────────────────────────┘
         │ git fetch/push, REST
         ▼
-  github.com (Varsity-Engine)
+  github.com (Example-Org)
 ```
 
 ### Components
@@ -202,17 +202,17 @@ After the socket binds, the server prints `listening on <addr>` to stderr.
 A TOML file defines the registry: the repositories of one or more orgs. The file is mounted from a ConfigMap and parsed with the existing `toml_subset::parse`. Prefixes are declared, so a reviewer sees every prefix in the ConfigMap:
 
 ```toml
-org = "varsity"
+org = "example"
 fetch_ttl_seconds = 30
 [[repo]]
-key = "varsity-core"
-clone = "https://github.com/Varsity-Engine/varsity-core.git"
+key = "example-core"
+clone = "https://github.com/Example-Org/example-core.git"
 forge = "github"
 default_branch = "main"        # optional; default is the remote HEAD
-prefixes = ["VC", "ST"]        # varsity-core holds ST-001 and ST-002 from before its VC prefix
+prefixes = ["VC", "ST"]        # example-core holds ST-001 and ST-002 from before its VC prefix
 [[repo]]
-key = "varsity-web"
-clone = "https://github.com/Varsity-Engine/varsity-web.git"
+key = "example-web"
+clone = "https://github.com/Example-Org/example-web.git"
 forge = "github"
 prefixes = ["VE"]
 ```
@@ -293,7 +293,7 @@ Write tools keep the existing argument `expected_sha256` (`mcp.rs:1299-1302`).
 **Index sources:**
 
 *   **The CLI** passes `org: None`.
-*   **Local `story mcp`** builds an index from every `--root`, so `story mcp --root varsity-core --root varsity-web` checks links without the server.
+*   **Local `story mcp`** builds an index from every `--root`, so `story mcp --root example-core --root example-web` checks links without the server.
 *   **The hosted server** builds the index from the registry.
 
 **Rules:**
@@ -417,19 +417,19 @@ To propose acceptance for an in-progress GitHub story, call `story_accept` with 
 
 ### Deployment
 
-*   **Image.** The image is `192.168.1.51:30500/story-time:<short-sha>-amd64`. It is built on Spark, the aarch64 development machine, with this command:
+*   **Image.** The image is `registry.example.com:5000/story-time:<short-sha>-amd64`. It is built on an arm64 build host, with this command:
 
     ```text
     docker buildx build --platform linux/amd64 -f native/story-push/Dockerfile .
     ```
 
     The command then pushes the image to the plain-HTTP registry on the LAN. The runbook is `docs/runbooks/story-time-image.md`. GitHub CI only builds the image to check the Dockerfile.
-*   **Deploy and rollback.** `cc_deploy(app: "story-time", file: "k8s/story-time/30-deployment.yaml", image: "192.168.1.51:30500/story-time", tag)` pins the tag. `cc_rollback` restores the previous tag. A rollback loses nothing, because the pod holds only caches.
+*   **Deploy and rollback.** `cc_deploy(app: "story-time", file: "k8s/story-time/30-deployment.yaml", image: "registry.example.com:5000/story-time", tag)` pins the tag. `cc_rollback` restores the previous tag. A rollback loses nothing, because the pod holds only caches.
 *   **Pod.** The pod runs one replica with `strategy: Recreate`. It has two containers:
     *   `story`, with `readOnlyRootFilesystem` and `emptyDir` volumes for `/data` (`sizeLimit: 2Gi`), `/data/home`, and `/tmp`;
     *   a `neo4j` sidecar, added in S3.
 *   **Secrets.** ExternalSecrets come from `ClusterSecretStore vault-taskgraph`.
-*   **Network.** The Ingress serves `storytime.teamteddy.net` (`/mcp`, `/healthz`, `/readyz`). An ingress-only NetworkPolicy admits the `ingress-nginx` namespace. Probes are `exec` probes, so the policy does not block kubelet.
+*   **Network.** The Ingress serves `story.example.com` (`/mcp`, `/healthz`, `/readyz`). An ingress-only NetworkPolicy admits the `ingress-nginx` namespace. Probes are `exec` probes, so the policy does not block kubelet.
 
 ### Architecture decisions to record
 
@@ -469,7 +469,7 @@ Each reason states the main trade-off. A Jev score, where one is given, supports
 ### Alternative D: Comments in a `## Comments` section of the file
 
 *   **Pros**: Comments would live in git, and resolution would be a file edit.
-*   **Cons**: Discussion already happens on tracker issues, and only 1 of about 355 Varsity files has such a section.
+*   **Cons**: Discussion already happens on tracker issues, and only 1 of about 355 Example files has such a section.
 *   **Reason for Rejection**: Every comment would need a PR, and existing issue discussion would be lost (Jev 0.02).
 
 ### Alternative E: PR review threads as comments
@@ -512,7 +512,7 @@ Each reason states the main trade-off. A Jev score, where one is given, supports
 
 *   **Pros**: Cloudflare Access needs no app code. OAuth gives an identity for each user.
 *   **Cons**: Cloudflare Access alone has no scopes in the app, and no team-teddy identity provider exists for OAuth.
-*   **Reason for Rejection**: Cloudflare Access cannot express per-tool scopes. An OAuth server is a large new component with no identity provider behind it. Per-client hashed bearer tokens extend the single shared secret that coffee-cluster-mcp uses (Jev 0.98).
+*   **Reason for Rejection**: Cloudflare Access cannot express per-tool scopes. An OAuth server is a large new component with no identity provider behind it. Per-client hashed bearer tokens extend the single shared secret that the cluster deploy MCP uses (Jev 0.98).
 
 ### Alternative L: Share taskgraph's Neo4j
 
@@ -520,7 +520,7 @@ Each reason states the main trade-off. A Jev score, where one is given, supports
 *   **Cons**: Both services would share one blast radius and one upgrade schedule.
 *   **Reason for Rejection**: taskgraph's Neo4j listens only on its own pod's localhost, so another pod cannot reach it without exposing it (Jev 0.14).
 
-### Alternative M: Fully qualified link IDs (`varsity-web#VE-046`)
+### Alternative M: Fully qualified link IDs (`example-web#VE-046`)
 
 *   **Pros**: An ID can never be ambiguous.
 *   **Cons**: Existing prose uses bare IDs, and a qualified link breaks when a repository is renamed.
@@ -551,7 +551,7 @@ Each reason states the main trade-off. A Jev score, where one is given, supports
 | Untrusted comment text | Comment text can steer an agent that holds write scope. | `body` is marked untrusted, and `author_association` is returned. | Low: both repositories are private, so only members can comment. |
 | Duplicate resolve | Two concurrent resolves post two markers. | None needed. Both markers are valid bot markers, and either one resolves the comment. | A redundant reply. |
 | Graph lag | `story_graph` can trail the SHAs that lint uses. | Every result returns the SHAs it was synced from. | A short lag after each fetch. |
-| GitHub egress | Coffee pods might not reach GitHub. | The S1 cluster check proves it before S2 to S5 build on it. | None after S1. |
+| GitHub egress | Cluster pods might not reach GitHub. | The S1 cluster check proves it before S2 to S5 build on it. | None after S1. |
 
 ## Non-Functional Requirements
 
@@ -585,7 +585,7 @@ Each reason states the main trade-off. A Jev score, where one is given, supports
 
 ## Detailed Implementation Plan
 
-Each slice below is its own story with Given/When/Then criteria and its own PR. All executable code is Rust (Constitution Article VIII). story-time changes go to `Team-Teddy-Development/story-time`, and deployment changes go to Gitea `team-teddy/coffee-apps`.
+Each slice below is its own story with Given/When/Then criteria and its own PR. All executable code is Rust (Constitution Article VIII). story-time changes go to `Team-Teddy-Development/story-time`, and deployment changes go to the deployment configuration repository.
 
 ### Slices
 
@@ -593,7 +593,7 @@ Each slice below is its own story with Given/When/Then criteria and its own PR. 
 | --- | --- | --- |
 | S0 | ADR 0007; `&self` dispatch with the protocol era taken from each request; `--http` with the header checks; hashed client tokens and scopes. CI only; no cluster deploy. | none |
 | S1 | Registry with declared prefixes; bare clones; TTL fetch; SHA cache; `ref`; `story_repos`; read-only GitHub App token and git token delivery; image runbook; first cluster deploy. | S0 |
-| S2 | `OrgIndex`; `relates_to`; org-aware lint; `set::apply` with `org`; backfill PRs in varsity-core and varsity-web. | S0 |
+| S2 | `OrgIndex`; `relates_to`; org-aware lint; `set::apply` with `org`; backfill PRs in example-core and example-web. | S0 |
 | S3 | Org-wide Neo4j sync with cross-repo edges; `direction`; the Neo4j sidecar. | S1, S2 |
 | S4 | App write permissions; branch-and-PR writes with the branch lifecycle; `story_create` retry. | S1, S2 |
 | S5 | `story_comments` and `story_resolve_comment` on GitHub. | S4 |
@@ -767,11 +767,11 @@ Each slice below is its own story with Given/When/Then criteria and its own PR. 
 
 *   **Type / Scope**: Image build path.
 *   **Proposed Changes**:
-    *   **Runbook:** The commands run on Spark:
+    *   **Runbook:** The commands run on the build host:
 
         ```text
-        docker buildx build --platform linux/amd64 -f native/story-push/Dockerfile -t 192.168.1.51:30500/story-time:<short-sha>-amd64 .
-        docker push 192.168.1.51:30500/story-time:<short-sha>-amd64
+        docker buildx build --platform linux/amd64 -f native/story-push/Dockerfile -t registry.example.com:5000/story-time:<short-sha>-amd64 .
+        docker push registry.example.com:5000/story-time:<short-sha>-amd64
         ```
 
         The runbook also covers the insecure-registry setting and the `cc_deploy` call.
@@ -839,15 +839,15 @@ Each slice below is its own story with Given/When/Then criteria and its own PR. 
     *   The coordinator allocates the IDs after `git fetch --prune` and a check of open PRs, once ST-128 merges.
     *   Each story is pushed under Rule 4: publish to the tracker immediately after each story change.
 
-#### coffee-apps repository (Gitea `team-teddy/coffee-apps`)
+#### deploy-config repository (the deployment configuration repository)
 
 ##### 26. `argocd/story-time.yaml` (Create, S1)
 
-*   **Type / Scope**: Argo CD Application. It follows `argocd/coffee-cluster-mcp.yaml` and points at `k8s/story-time`.
+*   **Type / Scope**: Argo CD Application. It follows `argocd/the cluster deploy MCP.yaml` and points at `k8s/story-time`.
 
 ##### 27. `k8s/story-time/` manifests (Create in S1; Modify in S3 and S4)
 
-*   **Type / Scope**: Kubernetes manifests, laid out like `k8s/coffee-cluster-mcp/`.
+*   **Type / Scope**: Kubernetes manifests, laid out like `k8s/the cluster deploy MCP/`.
 *   **Proposed Changes**:
     *   **S1:**
         *   `kustomization.yaml` and `00-namespace.yaml` (`story-time`).
@@ -856,14 +856,14 @@ Each slice below is its own story with Given/When/Then criteria and its own PR. 
         *   `25-configmap.yaml`, holding the registry TOML.
         *   `30-deployment.yaml`. Settings:
             *   `replicas: 1` and `strategy: Recreate`.
-            *   Image `192.168.1.51:30500/story-time:<tag>`.
+            *   Image `registry.example.com:5000/story-time:<tag>`.
             *   `args: ["mcp", "--http", "0.0.0.0:8080", "--registry", "/etc/story-time/registry.toml", "--clients", "/etc/story-time/secrets/clients", "--github-app-id-file", "/etc/story-time/secrets/github-app-id", "--github-app-key-file", "/etc/story-time/secrets/github-app-key"]`.
             *   `readOnlyRootFilesystem: true`, non-root.
             *   `emptyDir` volumes for `/data` (`sizeLimit: 2Gi`), `/data/home`, and `/tmp`.
             *   Requests of 100m CPU and 256Mi memory, and a 768Mi limit.
             *   `exec` probes: `story mcp probe --url http://127.0.0.1:8080/healthz` for liveness, and `/readyz` for readiness.
         *   `40-service.yaml`, mapping port 80 to 8080.
-        *   `50-ingress.yaml`, for host `storytime.teamteddy.net`, with `/mcp`, `/healthz`, and `/readyz` and the annotations from coffee-cluster-mcp.
+        *   `50-ingress.yaml`, for host `story.example.com`, with `/mcp`, `/healthz`, and `/readyz` and the annotations from the cluster deploy MCP.
         *   `60-networkpolicy.yaml`, ingress only, from the `ingress-nginx` namespace to port 8080.
     *   **S3:**
         *   Adds the `neo4j` sidecar container, with taskgraph's settings:
@@ -888,11 +888,11 @@ Each slice below is its own story with Given/When/Then criteria and its own PR. 
 *   **Proposed Changes**:
     *   **S1:**
         *   Create the GitHub App `storytime`, with Contents: read and Metadata: read.
-        *   Install it on `Varsity-Engine/varsity-core` and `Varsity-Engine/varsity-web`.
+        *   Install it on `Example-Org/example-core` and `Example-Org/example-web`.
         *   Store `global/infra.story-time.github-app-id`, `global/infra.story-time.github-app-key`, and `global/infra.story-time.clients` in Vault. `clients` is the clients TOML with token hashes.
     *   **S4:**
         *   Add Contents: write, Pull requests: write, and Issues: write.
-        *   Create `Varsity-Engine/story-time-sandbox` and install the App on it, for the S4 and S5 cluster checks.
+        *   Create `Example-Org/story-time-sandbox` and install the App on it, for the S4 and S5 cluster checks.
 
 ### Verification Plan
 
@@ -907,21 +907,21 @@ Each slice below is its own story with Given/When/Then criteria and its own PR. 
 *   **Cluster checks.** Run them after `cc_deploy` reports Synced and Healthy:
     *   **S0:** None. S0 is checked in CI only.
     *   **S1:**
-        *   `curl -s https://storytime.teamteddy.net/healthz` returns 200.
+        *   `curl -s https://story.example.com/healthz` returns 200.
         *   `story_repos` lists both repositories, each with a SHA and `fetched_at`.
         *   `story_show VC-109` with a read token returns the story and `content_sha256`, and returns 401 without a token.
         *   After an upstream commit, `story_show` returns the new `sha` within the TTL.
         *   After `kubectl -n story-time delete pod`, the same `sha` returns, if no upstream commit landed in between.
         *   `kubectl exec … -- curl -sI https://api.github.com` returns 200, which shows REST egress.
     *   **S2:**
-        *   The backfill PRs in varsity-core and varsity-web pass `story lint`.
+        *   The backfill PRs in example-core and example-web pass `story lint`.
         *   Hosted `story_lint` on the linked VE stories reports no `independent.deps` errors.
         *   A hosted `story_update status=ready` on a VE story with a VC dependency succeeds.
     *   **S3:**
         *   `story_graph` for `VC-109` with `direction: "dependents"` returns the linked VE stories and their synced SHAs.
         *   Stopping the Neo4j container makes only `story_graph` return `graph_unavailable`, while `/readyz` stays 200.
     *   **S4:**
-        *   A write against `Varsity-Engine/story-time-sandbox` returns a PR URL. The PR shows the bot author and the `Requested-by` trailer.
+        *   A write against `Example-Org/story-time-sandbox` returns a PR URL. The PR shows the bot author and the `Requested-by` trailer.
         *   Repeating the write with the old `expected_sha256` returns `conflict`.
     *   **S5:**
         *   On a sandbox issue, a resolve posts one bot reply, and `story_comments` then shows the comment as resolved.

@@ -18,11 +18,12 @@ use crate::{
     lint::{self, Severity},
     list, new_story, note,
     org_index::{OrgIndex, OrgRepo},
-    set, valid_id, Failure,
+    section_edit, set, story_images, valid_id, Failure,
 };
 use regex_lite::Regex;
 use serde_json::{json, Map, Value};
 mod agile;
+mod apps;
 mod blocked;
 mod caller;
 mod comments;
@@ -34,6 +35,10 @@ mod http;
 mod propose;
 mod registry;
 mod retry;
+mod route;
+#[cfg(test)]
+mod schema_tests;
+mod toil;
 mod workspace;
 use caller::{Caller, Scope};
 use workspace::{Refusal, Workspace};
@@ -335,10 +340,7 @@ impl Server {
                 "serverInfo": server_info(),
             }));
         }
-        if !matches!(
-            method,
-            "ping" | "server/discover" | "tools/list" | "tools/call"
-        ) {
+        if !METHODS.contains(&method) {
             return Err(rpc(-32601, "Method not found"));
         }
         let meta = params.get("_meta");
@@ -380,11 +382,15 @@ impl Server {
                 let registry = self.workspace.is_some();
                 json!({"tools": self.tools(caller).map(|t| t.describe(registry)).collect::<Vec<_>>()})
             }
+            "resources/list" => apps::list(),
+            "resources/templates/list" => apps::templates(),
+            "resources/read" => apps::read(params)?,
             _ => self.call(caller, params)?,
         };
         if modern {
             result["resultType"] = json!("complete");
-            result["_meta"] = json!({ SERVER_INFO_KEY: server_info() });
+            // Beside any `_meta` the result already carries, such as the view of a tool result.
+            result["_meta"][SERVER_INFO_KEY] = server_info();
         }
         Ok(result)
     }
@@ -420,6 +426,11 @@ impl Server {
                 home::TOOLS
                     .iter()
                     .filter(move |_| self.workspace.as_ref().is_some_and(|w| w.home().is_some())),
+            )
+            .chain(
+                toil::TOOLS
+                    .iter()
+                    .filter(move |t| t.hints.read_only || writes),
             )
     }
 
@@ -482,8 +493,9 @@ impl Server {
             .find(|t| Some(t.name) == name)
             .ok_or_else(|| rpc(-32602, "Unknown tool"))?;
         let run = |args: &Map<String, Value>| {
-            self.permit(caller, tool, args)
-                .and_then(|()| tool.run(self, caller, args))
+            let args = self.route(caller, args)?;
+            self.permit(caller, tool, &args)
+                .and_then(|()| tool.run(self, caller, &args))
                 .map(|content| self.visible(caller, content))
         };
         let started = Instant::now();
@@ -511,11 +523,79 @@ impl Server {
         };
         let redactions = self.redactor.redact(&mut content);
         content["redactions"] = json!(redactions);
-        Ok(json!({
+        // A refusal is text only (ST-236): MCP SDK clients validate any `structuredContent`
+        // against the tool's `outputSchema`, error or not, and an error object fails that check.
+        let mut result = json!({
             "content": [{"type": "text", "text": content.to_string()}],
-            "structuredContent": content,
             "isError": is_error,
-        }))
+        });
+        if !is_error {
+            result["structuredContent"] = content;
+        }
+        // A host binds a result to its view from the result's `_meta` as well as the tool's.
+        if let Some(view) = apps::view_of(tool.name).filter(|_| !is_error) {
+            result["_meta"] = apps::result_meta(view);
+        }
+        Ok(result)
+    }
+
+    /// `args` with the repository that a call means when it names a story `id` and no
+    /// repository (ST-234). Only a server with a registry of several repositories routes: the
+    /// one candidate that declares the id's prefix, else the one candidate that holds the story.
+    /// A caller never learns of a repository in an org it cannot use.
+    fn route<'a>(
+        &self,
+        caller: &Caller,
+        args: &'a Map<String, Value>,
+    ) -> Result<std::borrow::Cow<'a, Map<String, Value>>, ToolError> {
+        use std::borrow::Cow;
+        let (Some(workspace), None, Some(id)) = (
+            &self.workspace,
+            args.get("repository"),
+            args.get("id").and_then(Value::as_str),
+        ) else {
+            return Ok(Cow::Borrowed(args));
+        };
+        if workspace.repos().len() < 2 {
+            return Ok(Cow::Borrowed(args));
+        }
+        let candidates = route::candidates(workspace.repos(), id, |org| caller.uses(org));
+        let with = |key: &str| {
+            let mut routed = args.clone();
+            routed.insert("repository".into(), json!(key));
+            routed
+        };
+        let chosen = match candidates.as_slice() {
+            [] => return Ok(Cow::Borrowed(args)),
+            [only] => *only,
+            several => {
+                let holders: Vec<&str> = several
+                    .iter()
+                    .copied()
+                    .filter(|key| {
+                        self.open(&with(key))
+                            .is_ok_and(|repo| repo.story(id).is_ok())
+                    })
+                    .collect();
+                match holders.as_slice() {
+                    [only] => *only,
+                    [] => {
+                        let mut error = fail("story_not_found", "No story has that id.");
+                        error.details = json!({ "id": id });
+                        return Err(error);
+                    }
+                    holders => {
+                        let mut error = fail(
+                            "repository_ambiguous",
+                            "More than one repository holds that id; name one.",
+                        );
+                        error.details = json!({ "id": id, "repositories": holders });
+                        return Err(error);
+                    }
+                }
+            }
+        };
+        Ok(Cow::Owned(with(chosen)))
     }
 
     /// `content` without the entries of a `repositories`, `findings`, or `skipped` list that
@@ -682,20 +762,25 @@ impl Server {
     ///
     /// A server with a registry builds the org of the repository `of` from it: every registered
     /// repository of that org at the head of its default branch, with the prefixes that the
-    /// registry declares. A repository that the server cannot read fails the call, because a
-    /// link into it cannot be checked. A repository of another org is not part of the index, so
-    /// no link resolves into it.
-    fn org(&self, of: &str) -> Result<Option<OrgIndex>, ToolError> {
+    /// registry declares. A repository that the server cannot read is kept as unreadable with
+    /// its error (ST-226): only a story that needs it fails, through [`Org::need`]. A repository
+    /// of another org is not part of the index, so no link resolves into it.
+    fn org(&self, of: &str) -> Result<Option<Org>, ToolError> {
         let keys = self.org_keys(of);
         if self.keys().len() < 2 && self.workspace.is_none() {
             return Ok(None);
         }
         let mut repos = Vec::new();
+        let mut unreadable = Vec::new();
         for key in keys {
             let named = Map::from_iter([("repository".to_owned(), json!(key))]);
             let repo = match self.open(&named) {
                 Ok(repo) => repo,
                 Err(error) if error.code == "not_configured" => continue,
+                Err(error) if error.code == "repository_unavailable" && key != of => {
+                    unreadable.push((key, error));
+                    continue;
+                }
                 Err(error) => return Err(error),
             };
             let (stories, _) = repo.stories()?;
@@ -705,7 +790,13 @@ impl Server {
                 stories,
             });
         }
-        Ok(Some(OrgIndex::new(repos)))
+        let index = unreadable
+            .iter()
+            .fold(OrgIndex::new(repos), |index, (key, _)| {
+                let prefixes = self.declared(key).unwrap_or_default().to_vec();
+                index.with_unreadable(key.clone(), prefixes)
+            });
+        Ok(Some(Org { index, unreadable }))
     }
 
     /// The keys of the repositories in the org of the repository `of`. The local roots of a
@@ -731,6 +822,40 @@ impl Server {
         let repos = self.workspace.as_ref()?.repos();
         let repo = repos.iter().find(|repo| repo.key == key)?;
         Some(&repo.prefixes)
+    }
+}
+
+/// The org of a repository and the repositories of it that the server could not read, each
+/// with its error (ST-226). An unreadable repository is unknown, not empty.
+struct Org {
+    index: OrgIndex,
+    unreadable: Vec<(String, ToolError)>,
+}
+
+impl Org {
+    /// Fails with the error of an unreadable repository when the story `story` needs it: it
+    /// links or names an id that repository could hold, or it is a spike whose dependents it
+    /// could hold. `extra` are more ids the call links the story to.
+    fn need(&self, story: &Js, extra: &[&str]) -> Result<(), ToolError> {
+        let (mut links, mentions) = lint::named_ids(story);
+        links.extend_from_slice(extra);
+        let id = match story.get("id") {
+            Js::Str(id) if lint::is_spike(story) => Some(id.as_str()),
+            _ => None,
+        };
+        let Some(key) = self.index.unreadable_for(&links, &mentions, id) else {
+            return Ok(());
+        };
+        let (_, error) = self
+            .unreadable
+            .iter()
+            .find(|(k, _)| k == key)
+            .expect("recorded");
+        Err(ToolError {
+            code: error.code,
+            message: error.message.clone(),
+            details: error.details.clone(),
+        })
     }
 }
 
@@ -785,8 +910,23 @@ fn response(id: Value, result: Result<Value, RpcError>) -> Value {
     }
 }
 
+/// The methods that need a protocol era: every method but `initialize`.
+const METHODS: [&str; 7] = [
+    "ping",
+    "server/discover",
+    "tools/list",
+    "tools/call",
+    "resources/list",
+    "resources/templates/list",
+    "resources/read",
+];
+
 fn capabilities() -> Value {
-    json!({"tools": {"listChanged": false}})
+    json!({
+        "tools": {"listChanged": false},
+        "resources": {"listChanged": false},
+        "extensions": {apps::EXTENSION: {}},
+    })
 }
 
 fn server_info() -> Value {
@@ -1410,12 +1550,22 @@ fn story_lint(server: &Server, args: &Map<String, Value>) -> Result<Value, ToolE
             .collect::<Result<_, _>>()?,
     };
     let org = server.org(&repo.root.key)?;
+    if let Some(org) = &org {
+        for story in &targets {
+            org.need(story, &[])?;
+        }
+    }
+    let unmerged = match &org {
+        Some(_) => Vec::new(),
+        None => crate::next_id::reserved_ids(&repo.dir).unwrap_or_default(),
+    };
     let ctx = lint::Context {
         stories: Some(&all),
         root: Some(&repo.root.path),
-        org: org.as_ref(),
+        org: org.as_ref().map(|org| &org.index),
         declared: server.declared(&repo.root.key),
         refined_stale_days: lint::refined_stale_days(&repo.settings),
+        unmerged: Some(&unmerged),
     };
     let (mut errors, mut warnings) = (0, 0);
     let mut results = Vec::new();
@@ -1445,7 +1595,7 @@ fn story_lint(server: &Server, args: &Map<String, Value>) -> Result<Value, ToolE
 }
 
 /// Fields `story set` refuses, plus the fields only `story push` writes.
-const NOT_WRITABLE: [&str; 3] = ["remote", "remote_url", "pending_create"];
+const NOT_WRITABLE: [&str; 4] = ["remote", "remote_url", "pending_create", "tracker_hash"];
 
 fn field_error(code: &'static str, field: &str, message: String) -> ToolError {
     ToolError {
@@ -1476,8 +1626,8 @@ fn set_pairs(args: &Map<String, Value>) -> Vec<(String, String)> {
             .join(","),
         _ => String::new(),
     };
-    args["set"]
-        .as_object()
+    args.get("set")
+        .and_then(Value::as_object)
         .into_iter()
         .flatten()
         .map(|(key, value)| (key.clone(), raw(value)))
@@ -1573,11 +1723,22 @@ fn update_in(server: &Server, repo: &Repo, args: &Map<String, Value>) -> Result<
         let value = set::coerce(key, raw).map_err(|m| field_error("invalid_value", key, m))?;
         wanted.push((key.as_str(), value.unwrap_or(Js::Undefined)));
     }
-    let fields: Vec<String> = changes.iter().map(|(k, _)| k.clone()).collect();
+    let edits = section_pairs(args);
+    if changes.is_empty() && edits.is_empty() {
+        return Err(invalid("/set", "Give set, sections, or both.".into()));
+    }
+    let fields: Vec<String> = changes
+        .iter()
+        .map(|(k, _)| k.clone())
+        .chain(edits.iter().map(|(name, _)| name.clone()))
+        .collect();
     let (current, bytes) = repo.story(id)?;
     let before = sha(&bytes);
     if before != expected {
-        if wanted.iter().all(|(key, value)| current.get(key) == value) {
+        let sections_applied = edits.iter().all(|(name, text)| {
+            current.get("sections").get(name) == &Js::Str(text.trim_end().to_owned())
+        });
+        if sections_applied && wanted.iter().all(|(key, value)| current.get(key) == value) {
             return Ok(repo.written(
                 "story_update",
                 "already_applied",
@@ -1611,35 +1772,51 @@ fn update_in(server: &Server, repo: &Repo, args: &Map<String, Value>) -> Result<
     }
     let note = args.get("note").and_then(Value::as_str);
     let org = server.org(&repo.root.key)?;
-    let change = set::apply(
-        &current,
-        &changes,
-        note,
-        false,
-        &repo.dir,
-        &repo.root.path,
-        org.as_ref(),
-    )
-    .map_err(|refusal| match refusal {
-        set::Refusal::Immutable(key) => field_error(
-            "field_not_writable",
-            &key,
-            format!("Field \"{key}\" cannot be set through MCP."),
-        ),
-        set::Refusal::Invalid(message) => fail("invalid_value", &message),
-        set::Refusal::NotReady(findings) => ToolError {
-            code: "lifecycle_refused",
-            message: format!("{id} is not ready."),
-            details: json!({
-                "id": id,
-                "findings": findings
-                    .iter()
-                    .map(|f| json!({"rule": f.rule, "message": f.message}))
-                    .collect::<Vec<_>>(),
-            }),
-        },
-        set::Refusal::Other(message) => repo.malformed(&message),
-    })?;
+    if let Some(org) = &org {
+        let named: Vec<&str> = changes
+            .iter()
+            .filter(|(key, _)| matches!(key.as_str(), "depends_on" | "relates_to"))
+            .flat_map(|(_, raw)| lint::ids_in(raw))
+            .collect();
+        org.need(&current, &named)?;
+    }
+    let change = if changes.is_empty() {
+        set::Change {
+            story: current.clone(),
+            line: String::new(),
+        }
+    } else {
+        set::apply(
+            &current,
+            &changes,
+            note,
+            false,
+            &repo.dir,
+            &repo.root.path,
+            org.as_ref().map(|org| &org.index),
+        )
+        .map_err(|refusal| match refusal {
+            set::Refusal::Immutable(key) => field_error(
+                "field_not_writable",
+                &key,
+                format!("Field \"{key}\" cannot be set through MCP."),
+            ),
+            set::Refusal::Invalid(message) => fail("invalid_value", &message),
+            set::Refusal::NotReady(findings) => ToolError {
+                code: "lifecycle_refused",
+                message: format!("{id} is not ready."),
+                details: json!({
+                    "id": id,
+                    "findings": findings
+                        .iter()
+                        .map(|f| json!({"rule": f.rule, "message": f.message}))
+                        .collect::<Vec<_>>(),
+                }),
+            },
+            set::Refusal::Other(message) => repo.malformed(&message),
+        })?
+    };
+    let change = with_sections(change, &edits, note)?;
     let done = |s: &Js| s.get("status").string() == "done";
     let unblocked = if done(&change.story) && !done(&current) {
         crate::blocked::unblocked(&repo.stories()?.0, id)
@@ -1658,6 +1835,56 @@ fn update_in(server: &Server, repo: &Repo, args: &Map<String, Value>) -> Result<
     );
     repo.save_unblocked(&unblocked, &mut result)?;
     Ok(result)
+}
+
+/// The `sections` argument of `story_update` (ST-208): section name and replacement text.
+fn section_pairs(args: &Map<String, Value>) -> Vec<(String, String)> {
+    args.get("sections")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .map(|(name, text)| (name.clone(), text.as_str().unwrap_or_default().to_owned()))
+        .collect()
+}
+
+/// `change` with the named sections replaced (ST-208, ST-178). A field change keeps its own
+/// changelog line; the sections add one more that names them.
+fn with_sections(
+    change: set::Change,
+    edits: &[(String, String)],
+    note: Option<&str>,
+) -> Result<set::Change, ToolError> {
+    if edits.is_empty() {
+        return Ok(change);
+    }
+    let note = if change.line.is_empty() { note } else { None };
+    let date = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let (story, line) = section_edit::replace(&change.story, edits, note, &date).map_err(
+        |refusal| match refusal {
+            section_edit::Refusal::NotWritable(name) => field_error(
+                "field_not_writable",
+                &name,
+                format!(
+                    "Section \"{name}\" cannot be written through MCP. Writable: {}.",
+                    section_edit::WRITABLE.join(", ")
+                ),
+            ),
+            section_edit::Refusal::Invalid(name, why) => {
+                field_error("invalid_value", &name, format!("Section \"{name}\": {why}"))
+            }
+            section_edit::Refusal::Closed(status) => ToolError {
+                code: "lifecycle_refused",
+                message: format!("The story is {status}; its sections are not edited."),
+                details: json!({ "status": status }),
+            },
+        },
+    )?;
+    let line = if change.line.is_empty() {
+        line
+    } else {
+        format!("{}; {line}", change.line)
+    };
+    Ok(set::Change { story, line })
 }
 
 /// What `story-accept` leaves behind that a story still lacks: every criterion checkbox ticked
@@ -1706,10 +1933,11 @@ fn accept_in(repo: &Repo, args: &Map<String, Value>) -> Result<Value, ToolError>
     if before != expected {
         return Err(conflict(id, expected, &before));
     }
-    if current.get("status").string() != "in-progress" {
+    let status = current.get("status").string();
+    if status != "in-progress" {
         return Err(fail(
             "lifecycle_refused",
-            "Only an in-progress story can be accepted.",
+            &format!("Only an in-progress story can be accepted; {id} is {status}."),
         ));
     }
     let sections = current.get("sections");
@@ -1783,6 +2011,114 @@ fn accept_in(repo: &Repo, args: &Map<String, Value>) -> Result<Value, ToolError>
     Ok(result)
 }
 
+fn story_edit_criteria(server: &Server, args: &Map<String, Value>) -> Result<Value, ToolError> {
+    let (repo, _lock) = server.lock(args)?;
+    edit_criteria_in(&repo, args)
+}
+
+/// Statuses whose criteria are history, not a plan to refine.
+const CRITERIA_CLOSED: [&str; 3] = ["done", "split", "archived"];
+
+/// `story_edit_criteria` (ST-174): the Acceptance Criteria section is replaced and one line is
+/// appended to the changelog. Every other section and every frontmatter field, `updated`
+/// included, stay as they were, so the reviewed diff shows only the criteria and the entry.
+fn edit_criteria_in(repo: &Repo, args: &Map<String, Value>) -> Result<Value, ToolError> {
+    let id = args["id"].as_str().unwrap_or_default();
+    let expected = args["expected_sha256"].as_str().unwrap_or_default();
+    let criteria = criteria_lines(&args["acceptance_criteria"])?;
+    let (current, bytes) = repo.story(id)?;
+    let before = sha(&bytes);
+    if before != expected {
+        return Err(conflict(id, expected, &before));
+    }
+    let status = current.get("status").string();
+    if CRITERIA_CLOSED.contains(&status.as_str()) {
+        return Err(ToolError {
+            code: "lifecycle_refused",
+            message: format!("{id} is {status}; its acceptance criteria are not edited."),
+            details: json!({"id": id, "status": status}),
+        });
+    }
+    if matches!(
+        current.get("sections").get("Acceptance Criteria"),
+        Js::Undefined
+    ) {
+        return Err(fail(
+            "lifecycle_refused",
+            "The story has no Acceptance Criteria section to replace.",
+        ));
+    }
+    let section = criteria
+        .iter()
+        .map(|c| format!("- [ ] {c}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut sections = current.get("sections").props().to_vec();
+    Js::set(&mut sections, "Acceptance Criteria", Js::Str(section));
+    let mut next = current.props().to_vec();
+    Js::set(&mut next, "sections", Js::Obj(sections));
+    let note = args
+        .get("note")
+        .and_then(Value::as_str)
+        .map(lenient_story::trim)
+        .filter(|n| !n.is_empty());
+    let line = match note {
+        Some(note) => format!(
+            "edited acceptance criteria ({}) \u{2014} {note}",
+            criteria.len()
+        ),
+        None => format!("edited acceptance criteria ({})", criteria.len()),
+    };
+    let date = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let mut next = lenient_story::append_changelog(&Js::Obj(next), &line, &date)
+        .props()
+        .to_vec();
+    Js::set(&mut next, "updated", current.get("updated").clone());
+    let next = Js::Obj(next);
+    let after = repo.save(&next)?;
+    Ok(repo.written(
+        "story_edit_criteria",
+        "updated",
+        &next,
+        &before,
+        &after,
+        vec!["Acceptance Criteria".into()],
+        Some(line),
+    ))
+}
+
+/// The replacement criteria: at least one, each one Given/When/Then line.
+fn criteria_lines(value: &Value) -> Result<Vec<String>, ToolError> {
+    let items = value.as_array().map(Vec::as_slice).unwrap_or_default();
+    if items.is_empty() {
+        return Err(invalid(
+            "/acceptance_criteria",
+            "Give at least one acceptance criterion.".into(),
+        ));
+    }
+    items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            let text = lenient_story::trim(item.as_str().unwrap_or_default());
+            let refuse = |why: &str| {
+                field_error(
+                    "invalid_value",
+                    &format!("acceptance_criteria/{i}"),
+                    format!("Criterion {}: {why}", i + 1),
+                )
+            };
+            if text.contains(['\n', '\r']) {
+                Err(refuse("a criterion is one line."))
+            } else if !lint::GHERKIN.is_match(text) {
+                Err(refuse("write it as Given ..., when ..., then ...."))
+            } else {
+                Ok(text.to_owned())
+            }
+        })
+        .collect()
+}
+
 fn story_note(server: &Server, args: &Map<String, Value>) -> Result<Value, ToolError> {
     let (repo, _lock) = server.lock(args)?;
     note_in(&repo, args)
@@ -1850,6 +2186,10 @@ fn create_in(repo: &Repo, args: &Map<String, Value>, floor: f64) -> Result<Value
         }
     }
     let flags = config::Flags::parse(&argv).map_err(|e| invalid("", e.message))?;
+    let images = images(args)?;
+    if !images.is_empty() {
+        fields.push("images".to_owned());
+    }
     if args.get("allow_duplicate_title") != Some(&Value::Bool(true)) {
         let normalized = |title: &str| lenient_story::trim(title).to_lowercase();
         let wanted = normalized(title);
@@ -1869,7 +2209,7 @@ fn create_in(repo: &Repo, args: &Map<String, Value>, floor: f64) -> Result<Value
     }
     let prefix = repo.settings["prefix"].as_str().unwrap_or("ST");
     let date = chrono::Utc::now().format("%Y-%m-%d").to_string();
-    let made = new_story::create(&flags, &repo.dir, prefix, &date, 2, floor);
+    let made = new_story::create(&flags, &images, &repo.dir, prefix, &date, 2, floor);
     let story = made.map_err(|e| match e {
         list::CreateError::Taken(_) => fail(
             "id_taken",
@@ -1891,18 +2231,61 @@ fn create_in(repo: &Repo, args: &Map<String, Value>, floor: f64) -> Result<Value
     Ok(result)
 }
 
+/// The images of a `story_create` call, decoded and validated before any write (ST-218). Each
+/// refusal names the image by its pointer.
+fn images(args: &Map<String, Value>) -> Result<Vec<story_images::Image>, ToolError> {
+    let Some(Value::Array(entries)) = args.get("images") else {
+        return Ok(Vec::new());
+    };
+    story_images::check_count(entries.len()).map_err(|m| invalid("/images", m))?;
+    let mut images = Vec::with_capacity(entries.len());
+    for (i, entry) in entries.iter().enumerate() {
+        let pointer = format!("/images/{i}");
+        let field = |key: &str| entry.get(key).and_then(Value::as_str);
+        let name = field("name").unwrap_or_default();
+        let data = field("data").unwrap_or_default().trim();
+        // A data: URL carries its own media type, which must agree with the bytes too.
+        let (declared, encoded) = match data.strip_prefix("data:") {
+            Some(rest) => match rest.split_once(";base64,") {
+                Some((mime, encoded)) => (Some(mime), encoded),
+                None => return Err(invalid(&pointer, format!("{pointer}/data is not base64."))),
+            },
+            None => (None, data),
+        };
+        let bytes = forge_auth::decode(encoded)
+            .filter(|bytes| !bytes.is_empty())
+            .ok_or_else(|| invalid(&pointer, format!("{pointer}/data is not base64.")))?;
+        let image = story_images::Image::from_bytes(name, bytes, field("alt"), field("mime_type"))
+            .and_then(|image| {
+                image.expect_mime(name, declared.unwrap_or_default())?;
+                Ok(image)
+            })
+            .map_err(|m| invalid(&pointer, m))?;
+        images.push(image);
+    }
+    Ok(images)
+}
+
 enum Kind {
     Flag(bool),
     Text(usize),
     Choice(&'static [&'static str]),
     List(&'static Kind, usize),
-    Integer { min: i64, max: i64, default: i64 },
+    Integer {
+        min: i64,
+        max: i64,
+        default: i64,
+    },
     NonEmpty(usize),
     Sha256,
     Changes,
+    /// Section name to replacement text (ST-208); `section_edit` checks the names.
+    Sections,
     EvidenceEntries,
     UnblockEntries,
     Proposals,
+    /// One image of `story_create` (ST-218): its bytes are checked by `create_in`.
+    ImageEntry,
 }
 impl Kind {
     fn schema(&self) -> Value {
@@ -1920,7 +2303,7 @@ impl Kind {
             Kind::Sha256 => json!({"type": "string", "pattern": "^[0-9a-f]{64}$"}),
             Kind::EvidenceEntries => json!({
                 "type": "array", "minItems": 1, "maxItems": 100,
-                "items": object(&["criterion", "evidence"], json!({
+                "items": input_object(&["criterion", "evidence"], json!({
                     "criterion": {"type": "integer", "minimum": 1, "maximum": 100},
                     "evidence": {"type": "string", "minLength": 1, "maxLength": 2000}
                 }))
@@ -1934,11 +2317,17 @@ impl Kind {
                     "items": {"type": "string"},
                 },
             }),
+            Kind::Sections => json!({
+                "type": "object",
+                "minProperties": 1,
+                "maxProperties": 6,
+                "additionalProperties": {"type": "string", "maxLength": 20000},
+            }),
             Kind::Proposals => json!({
                 "type": "array",
                 "minItems": 1,
                 "maxItems": 10,
-                "items": object(
+                "items": input_object(
                     &["epic", "feature", "feature_description", "stories"],
                     json!({
                         "epic": {"type": "string", "minLength": 1, "maxLength": 50},
@@ -1949,11 +2338,20 @@ impl Kind {
                     })
                 )
             }),
+            Kind::ImageEntry => input_object(
+                &["name", "data"],
+                json!({
+                    "name": {"type": "string", "minLength": 1, "maxLength": 255, "description": "File name; the extension is replaced by the detected format."},
+                    "data": {"type": "string", "minLength": 1, "description": "Base64 of a PNG, JPEG, GIF or WebP file of at most 5 MiB, or a data: URL."},
+                    "mime_type": {"type": "string", "maxLength": 100},
+                    "alt": {"type": "string", "maxLength": 200}
+                }),
+            ),
             Kind::UnblockEntries => json!({
                 "type": "array",
                 "minItems": 1,
                 "maxItems": 20,
-                "items": object(
+                "items": input_object(
                     &["title", "acceptance_criteria"],
                     json!({
                         "title": {"type": "string", "minLength": 1, "maxLength": 200},
@@ -2015,6 +2413,12 @@ impl Kind {
                         _ => matches!(v, Value::String(_) | Value::Number(_) | Value::Null),
                     })
             }
+            (Kind::Sections, Value::Object(sections)) => {
+                (1..=6).contains(&sections.len())
+                    && sections
+                        .values()
+                        .all(|v| v.as_str().is_some_and(|t| t.chars().count() <= 20000))
+            }
             (Kind::Proposals, Value::Array(entries)) => {
                 let text = |v: Option<&Value>, min: usize, max: usize| {
                     v.and_then(Value::as_str)
@@ -2045,6 +2449,25 @@ impl Kind {
                                     && ids.iter().all(|id| text(Some(id), 1, 64))
                             })
                     })
+            }
+            (Kind::ImageEntry, Value::Object(fields)) => {
+                let text = |key: &str, min: usize, max: usize| {
+                    fields.get(key).is_none_or(|v| {
+                        v.as_str().is_some_and(|s| {
+                            (min..=max).contains(&s.chars().count())
+                                && (min == 0 || !lenient_story::trim(s).is_empty())
+                        })
+                    })
+                };
+                fields
+                    .keys()
+                    .all(|k| ["name", "data", "mime_type", "alt"].contains(&k.as_str()))
+                    && fields.contains_key("name")
+                    && fields.contains_key("data")
+                    && text("name", 1, 255)
+                    && text("data", 1, usize::MAX)
+                    && text("mime_type", 0, 100)
+                    && text("alt", 0, 200)
             }
             (Kind::UnblockEntries, Value::Array(entries)) => {
                 (1..=20).contains(&entries.len())
@@ -2146,7 +2569,7 @@ struct Tool {
     run: fn(&Server, &Map<String, Value>) -> Result<Value, ToolError>,
 }
 
-const TOOLS: [Tool; 15] = [
+const TOOLS: [Tool; 17] = [
     Tool {
         name: "story_config",
         hints: READ,
@@ -2286,6 +2709,37 @@ const TOOLS: [Tool; 15] = [
         run: agile::story_forecast,
     },
     Tool {
+        name: "story_pr_plan",
+        hints: READ,
+        description: "The JSON of `story pr-plan`: an advisory plan that delivers stories in fewer pull requests, so fewer PRs run CI. Stories joined by depends_on become a ladder of stacked PRs (each rung's `base` is the PR number of the rung before it, null for the default branch), packed within the limits; independent stories that share an epic or a backticked file path are bundled into one PR; the rest ship alone. `waiting` lists stories whose dependency is neither done nor planned, `unknown` the unsized ones. Plans every ready story unless `ids` names the stories. Call it before opening PRs for two or more stories. Writes nothing.",
+        fields: &[
+            REPOSITORY,
+            Field {
+                name: "ids",
+                kind: Kind::List(&Kind::NonEmpty(64), 100),
+            },
+            Field {
+                name: "max_points",
+                kind: Kind::Integer {
+                    min: 1,
+                    max: 1000,
+                    default: 8,
+                },
+            },
+            Field {
+                name: "max_stories",
+                kind: Kind::Integer {
+                    min: 1,
+                    max: 100,
+                    default: 3,
+                },
+            },
+        ],
+        required: &[],
+        output: agile::pr_plan_schema,
+        run: agile::story_pr_plan,
+    },
+    Tool {
         name: "story_update",
         hints: Hints {
             read_only: false,
@@ -2293,7 +2747,7 @@ const TOOLS: [Tool; 15] = [
             idempotent: true,
             open_world: false,
         },
-        description: "Set story fields as `story set` does, given the SHA-256 from story_show. Refuses status=done until every criterion is ticked and ## Evidence is filled, as story-accept leaves it. Writes the local file only; publish.next names the push step.",
+        description: "Set story fields as `story set` does, and replace named sections (Story, Acceptance Criteria, Test Plan, Out of Scope, Notes, To plan), given the SHA-256 from story_show. Refuses status=done until every criterion is ticked and ## Evidence is filled, as story-accept leaves it. Writes the local file only; publish.next names the push step.",
         fields: &[
             REPOSITORY,
             ID,
@@ -2303,11 +2757,15 @@ const TOOLS: [Tool; 15] = [
                 kind: Kind::Changes,
             },
             Field {
+                name: "sections",
+                kind: Kind::Sections,
+            },
+            Field {
                 name: "note",
                 kind: Kind::Text(500),
             },
         ],
-        required: &["id", "expected_sha256", "set"],
+        required: &["id", "expected_sha256"],
         output: write_schema,
         run: story_update,
     },
@@ -2351,6 +2809,32 @@ const TOOLS: [Tool; 15] = [
         run: story_note,
     },
     Tool {
+        name: "story_edit_criteria",
+        hints: Hints {
+            read_only: false,
+            destructive: true,
+            idempotent: false,
+            open_world: false,
+        },
+        description: "Replace the acceptance criteria of a story that is not done, split or archived, given the SHA-256 from story_show. Each criterion is one Given/When/Then line; each starts unticked. Only the Acceptance Criteria section and one appended changelog line change. A hosted write proposes a reviewed pull request; main and the tracker change only when a person merges it.",
+        fields: &[
+            REPOSITORY,
+            ID,
+            EXPECTED,
+            Field {
+                name: "acceptance_criteria",
+                kind: Kind::List(&Kind::NonEmpty(2000), 20),
+            },
+            Field {
+                name: "note",
+                kind: Kind::Text(500),
+            },
+        ],
+        required: &["id", "expected_sha256", "acceptance_criteria"],
+        output: write_schema,
+        run: story_edit_criteria,
+    },
+    Tool {
         name: "story_create",
         hints: Hints {
             read_only: false,
@@ -2358,7 +2842,7 @@ const TOOLS: [Tool; 15] = [
             idempotent: false,
             open_world: false,
         },
-        description: "File a draft story as `story new` does and return its new id. Refuses a title an existing story has (trimmed, case-folded) unless allow_duplicate_title is true. Writes the local file only; publish.next names the push step.",
+        description: "File a draft story as `story new` does and return its new id. Refuses a title an existing story has (trimmed, case-folded) unless allow_duplicate_title is true. Each of images (base64 or data: URL; PNG, JPEG, GIF or WebP; at most 5 MiB, 10 per story) is saved to <backlogDir>/assets/<ID>/ and linked under ## Images. Writes the local file only; publish.next names the push step.",
         fields: &[
             REPOSITORY,
             Field {
@@ -2380,6 +2864,10 @@ const TOOLS: [Tool; 15] = [
             Field {
                 name: "epic",
                 kind: Kind::Text(64),
+            },
+            Field {
+                name: "images",
+                kind: Kind::List(&Kind::ImageEntry, story_images::MAX_IMAGES),
             },
             Field {
                 name: "allow_duplicate_title",
@@ -2560,6 +3048,7 @@ impl Tool {
                 | "story_velocity"
                 | "story_burndown"
                 | "story_forecast"
+                | "story_pr_plan"
         )
     }
 
@@ -2610,7 +3099,7 @@ impl Tool {
                 .unwrap()
                 .push(json!("unavailable"));
         }
-        json!({
+        let mut described = json!({
             "name": self.name,
             "description": self.description,
             "inputSchema": {
@@ -2626,7 +3115,11 @@ impl Tool {
                 "idempotentHint": self.hints.idempotent,
                 "openWorldHint": self.hints.open_world,
             },
-        })
+        });
+        if let Some(view) = apps::view_of(self.name) {
+            described["_meta"] = apps::tool_meta(view);
+        }
+        described
     }
 
     fn run(
@@ -2663,8 +3156,17 @@ impl Tool {
     }
 }
 
+/// An argument object: a client may send only the listed fields.
+fn input_object(required: &[&str], properties: Value) -> Value {
+    let mut schema = object(required, properties);
+    schema["additionalProperties"] = json!(false);
+    schema
+}
+
+/// A result object. It stays open to fields it does not list, so a client that loaded this
+/// schema before a deploy added a field keeps accepting results (ST-148).
 fn object(required: &[&str], properties: Value) -> Value {
-    json!({"type": "object", "additionalProperties": false, "required": required, "properties": properties})
+    json!({"type": "object", "required": required, "properties": properties})
 }
 
 fn with_redactions(mut schema: Value) -> Value {
@@ -2922,7 +3424,6 @@ fn comments_schema() -> Value {
     let text = json!({"type": "string"});
     let resolved = json!({
         "type": ["object", "null"],
-        "additionalProperties": false,
         "required": ["by", "at", "note"],
         "properties": {"by": text, "at": text, "note": text},
     });

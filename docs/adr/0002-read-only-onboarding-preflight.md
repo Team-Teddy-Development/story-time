@@ -1,23 +1,30 @@
 # ADR 0002: Inspect admission prerequisites without granting access
 
-Status: Accepted for repository onboarding preparation.
+Status: Superseded by ST-230. The deployment-specific admission preflight tool this ADR added
+was removed from Story Time, because it checked one maintainer's own cluster and has no use to
+anyone else who clones the repository. A deployment that needs such a check keeps it beside its
+own deployment configuration.
 
 ## Context
 
-Story Time needs a Cartographer project under Team Teddy. Repository configuration alone cannot create a signed admission or prove that the deployed panel reads the persistent registry. The first status request guessed a workload name. The actual panel workload is `cartographer-callback-probe`, not `cartographer-ui`.
+Onboarding Story Time to an external admission service needed a read-only check that the
+deployed service's prerequisites were in place. Repository configuration alone cannot create a
+signed admission or prove that the deployed panel reads its persistent registry.
 
-A repeatable operational check must keep credentials outside its output and distinguish a missing deployment from a failed API request. New executable implementation must use Rust.
+A repeatable operational check must keep credentials outside its output and distinguish a missing
+deployment from a failed API request. New executable implementation must use Rust.
 
 ## Decision
 
-Add `tools/cartographer-preflight` as a read-only Rust CLI and stdio MCP. Hard-bind Coffee's existing context and the Cartographer namespace. Discover deployment metadata before reading the selected panel and bridge fields. Project only replica counts and four allowlisted literal environment values. Reject caller-selected commands and targets. Never resolve Secrets, private authority configuration, tokens, or signing keys.
+Add a read-only Rust CLI and stdio MCP bound to a fixed cluster context and namespace. Discover
+deployment metadata before reading the selected workloads. Project only replica counts and
+allowlisted literal environment values. Reject caller-selected commands and targets. Never resolve
+Secrets, private authority configuration, tokens, or signing keys.
 
-Report production prerequisite failures as typed data with observed and expected values. Report transport and malformed-projection failures separately. The tool does not grant admission, authorize source access, change registry state, deploy a service, or log in as the owner.
-
-Keep the repository binding as preparation data. Preserve the actual live evidence and retain the unmet admission criterion. Route required backend work through the Cartographer intake rather than change the authority from this feeder repository.
+The tool does not grant admission, authorize source access, change registry state, deploy a
+service, or log in as the owner.
 
 ## Consequences
 
-Maintainers can repeat the same bounded check without reproducing a shell sequence. Rust unit and executable protocol tests cover malformed data, missing required fields, a v2 authority scaled to zero, fixed request targets, and redaction. CI runs these tests and the actual Story Time CLI regression.
-
-A passing preflight is not authorization or a production-health certificate. It does not verify DNS, the HTTP route, registry ownership, signed policy contents, rollout-generation freshness, or a worker's execution permit. An authenticated portfolio and a permitted real task remain separate acceptance evidence.
+A passing preflight is not authorization or a production-health certificate. Because the tool
+hard-bound one deployment's targets, it was not reusable, which led to its removal (ST-230).

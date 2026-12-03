@@ -23,7 +23,9 @@ Commands:
   stats  [--stale-days 30]                 Backlog health summary
   export <id> [--format github|ado|gitea|markdown] [--command]
                                            Copy-paste card for your tracker, or the gh/az create command
-  push   <id...> | --all [--dry-run]       Create/update items in GitHub or ADO (only if sync is not "off")
+  push   <id...> | --all [--dry-run] [--force]
+                                           Create/update items in GitHub or ADO (only if sync is not "off");
+                                           skips cards already in sync unless --force
   judge  [id...]                           Judgement calls: need vs solution, real benefit, testable criteria,
                                            type, size, split pattern. Jev with a key, code heuristics without
   group  [id...] [--apply] [--reassign] [--min-confidence 0.7] [--taxonomy PATH] [--sync-fields]
@@ -62,6 +64,10 @@ Commands:
                                            Native: check a PR's Stories: line, acceptance, and closing keywords (CI)
   sync-merge [--all] [--from SHA] [--workflow F] [--json]
                                            Native: mirror merged cards and comment once per PR on story issues (CI)
+  toil record <task-id> --evidence URL [--context C] [--date YYYY-MM-DD] [--dry-run] [--json]
+                                           Native: count a routine task done by hand, once per day and context
+  toil list|show <task-id>|set <task-id> ...|render
+                                           Native: read the toil ledger, link a spike, story, check or playbook, record a no
   config                                  Show the effective project config
   help                                     This text
 

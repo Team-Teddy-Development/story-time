@@ -417,7 +417,7 @@ fn value(raw: &str) -> Result<Js, String> {
     Ok(Js::Str(raw.into()))
 }
 
-const KEY_ORDER: [&str; 21] = [
+const KEY_ORDER: [&str; 22] = [
     "id",
     "title",
     "status",
@@ -437,6 +437,7 @@ const KEY_ORDER: [&str; 21] = [
     "children",
     "remote",
     "remote_url",
+    "tracker_hash",
     "created",
     "updated",
 ];

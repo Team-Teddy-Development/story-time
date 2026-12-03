@@ -334,10 +334,10 @@ mod tests {
     #[test]
     fn org_fields_reads_ids_types_and_options_and_404_means_none() {
         let api = Recorder::new(vec![(
-            "GET orgs/Varsity-Engine/issue-fields",
+            "GET orgs/Example-Org/issue-fields",
             Ok(org_listing()),
         )]);
-        let fields = org_fields(&api, "Varsity-Engine").unwrap().unwrap();
+        let fields = org_fields(&api, "Example-Org").unwrap().unwrap();
         assert_eq!(fields.len(), 3);
         assert_eq!(fields[1].id, 900);
         assert_eq!(

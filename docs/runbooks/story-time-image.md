@@ -2,35 +2,35 @@
 
 This runbook builds the image of the hosted story MCP server
 ([ADR 0007](../adr/0007-hosted-story-mcp.md)) and pushes it to the image
-registry of the coffee cluster. It does not deploy. To deploy, use
-coffee-cluster-mcp (`cc_deploy`), which is the only deploy path to the cluster.
+registry of the cluster. It does not deploy. To deploy, use
+the cluster deploy MCP (`cc_deploy`), which is the only deploy path to the cluster.
 
 GitHub CI builds the same Dockerfile on each pull request, to check it. CI does
 not push an image.
 
 ## Before you start
 
-- You are on Spark, in a checkout of story-time at the commit to build.
+- You are on the build host, in a checkout of story-time at the commit to build.
 - The commit is on `main`, so that the tag names a merged commit.
-- Docker on Spark can push to the plain-HTTP registry `192.168.1.51:30500`.
+- Docker on the build host can push to the plain-HTTP registry `registry.example.com:5000`.
   `/etc/docker/daemon.json` must list it:
 
   ```json
-  { "insecure-registries": ["192.168.1.51:30500"] }
+  { "insecure-registries": ["registry.example.com:5000"] }
   ```
 
   If you change that file, restart Docker: `sudo systemctl restart docker`.
 
 ## Build and push
 
-Spark is an arm64 machine and the cluster nodes are amd64, so name the platform.
+The build host may be arm64 and the cluster nodes are amd64, so name the platform.
 The Dockerfile cross-compiles: the Rust compiler runs as arm64 and makes an
 amd64 binary. Only the small runtime stage runs under emulation.
 
 1.  Set the tag from the commit:
 
     ```bash
-    tag="192.168.1.51:30500/story-time:$(git rev-parse --short HEAD)-amd64"
+    tag="registry.example.com:5000/story-time:$(git rev-parse --short HEAD)-amd64"
     ```
 
 2.  Build the image. The build context is the repository root:
@@ -40,10 +40,10 @@ amd64 binary. Only the small runtime stage runs under emulation.
       -f native/story-push/Dockerfile -t "$tag" .
     ```
 
-    `--network host` is necessary on Spark. Without it the build stops at
+    `--network host` is necessary on a build host whose Docker bridge cannot resolve DNS. Without it the build stops at
     `cargo build` with `Could not resolve host: index.crates.io`, because a
-    container on the Docker bridge of Spark cannot resolve DNS names
-    (seen 2026-11-15). `--builder default` keeps the build on Spark; the
+    container on that Docker bridge cannot resolve DNS names
+    (seen 2026-11-15). `--builder default` keeps the build on the build host; the
     selected buildx builder there can be a remote one that does not load the
     image into the local Docker.
 
@@ -86,7 +86,7 @@ Each command exits 0 for a 2xx answer and 1 for any other result.
 
 ## Deploy
 
-The deploy is story ST-136. It needs the manifests in `team-teddy/coffee-apps`,
+The deploy is story ST-136. It needs the manifests in `example-org/deploy-config`,
 the GitHub App, and the Vault values. Give the tag from step 5 to `cc_deploy`,
 then confirm with `cc_status`. To go back, use `cc_rollback`. Do not use
-`kubectl apply` or a direct push to coffee-apps to deploy.
+`kubectl apply` or a direct push to deploy-config to deploy.

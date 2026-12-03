@@ -2,7 +2,11 @@
 //! and its closing keywords (ST-152). Design: `docs/designs/merge-sync-design.md`.
 
 use crate::stories_line::{self, Reference};
-use crate::{config, gateway::Cli, lenient_story, story, Failure};
+use crate::{
+    config,
+    gateway::{Cli, Gateway},
+    lenient_story, story, Failure,
+};
 use serde_json::{json, Value};
 use std::{collections::BTreeSet, fs, path::Path};
 
@@ -20,7 +24,7 @@ pub(crate) trait IssueSource {
     fn kind(&mut self, n: u64) -> Result<IssueKind, String>;
 }
 
-/// Looks up issues in `REPO` with `gh`, whatever the `tracker` setting is.
+/// Looks up issues in `REPO` with `gh`, for every tracker but Gitea.
 struct GhIssues {
     cli: Cli,
     repo: Option<String>,
@@ -38,13 +42,37 @@ impl IssueSource for GhIssues {
             None,
         )?;
         let names: Vec<&str> = out.lines().map(str::trim).collect();
-        Ok(if names.contains(&"PULL_REQUEST") {
-            IssueKind::PullRequest
-        } else if names.iter().any(|n| STORY_LABELS.contains(n)) {
-            IssueKind::Story
-        } else {
-            IssueKind::Other
-        })
+        Ok(classify(names.contains(&"PULL_REQUEST"), &names))
+    }
+}
+
+/// Looks up issues of a `tracker: gitea` repository through its API (ST-161). Gitea Actions has
+/// no `gh`. A gateway that cannot be built (no token) makes every lookup fail, as an
+/// unauthenticated `gh` does.
+struct GiteaIssues {
+    gateway: Result<Gateway, String>,
+}
+impl IssueSource for GiteaIssues {
+    fn kind(&mut self, n: u64) -> Result<IssueKind, String> {
+        let gateway = self.gateway.as_ref().map_err(Clone::clone)?;
+        let issue = gateway.gitea_issue(n)?;
+        let names: Vec<&str> = issue["labels"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|label| label["name"].as_str())
+            .collect();
+        Ok(classify(issue["pull_request"].is_object(), &names))
+    }
+}
+
+fn classify(pull_request: bool, labels: &[&str]) -> IssueKind {
+    if pull_request {
+        IssueKind::PullRequest
+    } else if labels.iter().any(|n| STORY_LABELS.contains(n)) {
+        IssueKind::Story
+    } else {
+        IssueKind::Other
     }
 }
 
@@ -223,16 +251,19 @@ fn evaluate(
     if input.incident {
         return (refs, findings);
     }
-    // Rules 2 and 3 for each reference not marked (partial).
+    // Rules 2 and 3 for each reference not marked (partial). A rule 1 finding on the issue
+    // link does not hide its card's findings (ST-165: every finding is reported), but such a
+    // reference never covers a closing keyword, and its issue is not compared with the remote.
     let mut covered = BTreeSet::new();
     for ((r, card), linked) in refs.iter().zip(resolved).zip(linked) {
-        if r.partial || !linked {
+        if r.partial {
             continue;
         }
         let label = r.label();
         let card = match (card, &r.id, r.issue) {
             (Some(c), _, _) => c,
             (None, Some(_), _) => continue, // already a rule 1 failure
+            (None, None, Some(_)) if !linked => continue, // a bare issue that is not a story issue
             (None, None, Some(n)) => match cards.by_remote(n) {
                 Ok(Some(c)) => c,
                 Ok(None) => {
@@ -251,7 +282,7 @@ fn evaluate(
             },
             (None, None, None) => continue,
         };
-        let mut passed = true;
+        let mut passed = linked;
         let unticked = card.criteria.iter().filter(|done| !**done).count();
         if card.status != "done" || unticked > 0 {
             passed = false;
@@ -282,7 +313,7 @@ fn evaluate(
                         format!("{} has no remote; run story push before merge", card.id),
                     );
                 }
-                (Some(m), Some(n)) if m != n => {
+                (Some(m), Some(n)) if linked && m != n => {
                     passed = false;
                     add(
                         &mut findings,
@@ -424,11 +455,17 @@ pub(crate) fn run(args: &[String]) -> Result<(String, u8), Failure> {
         dir: &ctx.dir,
         all: None,
     };
-    let mut issues = GhIssues {
-        cli: Cli::gh(&ctx.root),
-        repo,
+    let mut issues: Box<dyn IssueSource> = if ctx.config["tracker"] == "gitea" {
+        Box::new(GiteaIssues {
+            gateway: Gateway::new(&ctx.config, &ctx.root),
+        })
+    } else {
+        Box::new(GhIssues {
+            cli: Cli::gh(&ctx.root),
+            repo,
+        })
     };
-    let (refs, findings) = evaluate(&input, &mut cards, &mut issues);
+    let (refs, findings) = evaluate(&input, &mut cards, issues.as_mut());
 
     let failing = |f: &Finding| f.rule == 1 || mode == Mode::Fail;
     for f in &findings {
@@ -600,6 +637,60 @@ mod tests {
                 ),
                 (3, "ST-002 (#5) does not match remote 6".into()),
                 (2, "ST-003 has no acceptance criteria".into()),
+            ]
+        );
+    }
+
+    // ST-165: a link finding on a reference no longer hides the acceptance finding of its card.
+    #[test]
+    fn a_pull_request_link_still_reports_the_acceptance_of_its_card() {
+        let cards = vec![card("ST-001", "in-progress", Some(5), &[false])];
+        assert_eq!(
+            check("Stories: ST-001 (#8)", cards),
+            vec![
+                (1, "#8: is a pull request".into()),
+                (
+                    2,
+                    "ST-001 is in-progress with 1 unticked criteria; run story-accept or mark the reference (partial)".into()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failed_issue_lookup_still_reports_the_acceptance_of_its_card() {
+        let cards = vec![card("ST-001", "in-progress", Some(5), &[false])];
+        assert_eq!(
+            check("Stories: ST-001 (#9)", cards),
+            vec![
+                (1, "#9: issue lookup failed".into()),
+                (
+                    2,
+                    "ST-001 is in-progress with 1 unticked criteria; run story-accept or mark the reference (partial)".into()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_missing_card_gets_one_finding_and_no_acceptance_finding() {
+        assert_eq!(
+            check("Stories: ST-009 (#5)", vec![]),
+            vec![(1, "ST-009: card not found".into())]
+        );
+    }
+
+    #[test]
+    fn a_reference_with_a_link_finding_never_covers_a_closing_keyword() {
+        let cards = vec![card("ST-001", "done", Some(5), &[true])];
+        assert_eq!(
+            check("Stories: ST-001 (#8)\nCloses #5", cards),
+            vec![
+                (1, "#8: is a pull request".into()),
+                (
+                    4,
+                    "#5 is not covered by a passing reference; remove the closing keyword".into()
+                ),
             ]
         );
     }

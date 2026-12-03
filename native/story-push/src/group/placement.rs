@@ -199,7 +199,7 @@ mod tests {
     }
 
     fn story(epic: Option<&str>, feature: Option<&str>) -> Js {
-        let mut text = String::from("---\nid: VC-073\ntitle: Cut varsity-engine results calls over to the Core API\nstatus: refined\ntype: story\n");
+        let mut text = String::from("---\nid: VC-073\ntitle: Cut example-app results calls over to the Core API\nstatus: refined\ntype: story\n");
         if let Some(e) = epic {
             text.push_str(&format!("epic: {e}\n"));
         }
@@ -230,7 +230,7 @@ mod tests {
             self.calls += 1;
             assert_eq!(
                 state["title"],
-                "Cut varsity-engine results calls over to the Core API"
+                "Cut example-app results calls over to the Core API"
             );
             assert!(state.get("id").is_none(), "ids never leave the machine");
             if let Some(reason) = self.fail {

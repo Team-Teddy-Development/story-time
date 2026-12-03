@@ -1,6 +1,6 @@
 # Named epic and feature grouping with Jev (ST-214)
 
-Problem: in varsity-core almost every card is in one epic, `VC-CORE`, and
+Problem: in example-core almost every card is in one epic, `VC-CORE`, and
 the rest have `epic: null`. A board grouped by epic shows one undifferentiated
 bucket, so no one can tell infrastructure work from the Core cutover.
 Goal: every open story carries a **named** epic ("Core cutover") and a
@@ -80,7 +80,7 @@ story group [id...] [--apply] [--reassign] [--min-confidence 0.7] [--json]
 Facts verified before planning:
 
 - Jev's `choice` model separates the bucket. `ask_jev` put VC-043 in `platform_infra` (1.00) and VC-073 in `core_cutover` (0.99).
-- Team-Teddy-Development already has org issue fields (`Priority` and `Effort`, both single-select). The owner is an admin of the Varsity-Engine and Team-Teddy-Development orgs.
+- Team-Teddy-Development already has org issue fields (`Priority` and `Effort`, both single-select). The owner is an admin of the Example-Org and Team-Teddy-Development orgs.
 - GitHub's published OpenAPI description (github/rest-api-description) has these endpoints. `POST /orgs/{org}/issue-fields` creates a field and needs org admin (`admin:org` for a classic PAT). `PATCH /orgs/{org}/issue-fields/{id}` takes an options array that **replaces** the set, so existing options are sent back with their `id`. Option colors are gray, blue, green, yellow, orange, red, pink or purple, and `name`, `color` and `priority` are required. `POST /repos/{o}/{r}/issues/{n}/issue-field-values` adds values without clearing the others (at most 25; a single-select value is the option name). `DELETE …/issue-field-values/{field_id}` clears one value.
 
 Proof added by red→green tests:
@@ -92,7 +92,7 @@ Proof added by red→green tests:
 - CLI contract with a fake Jev HTTP server: dry run writes nothing; `--apply` writes fields and the changelog.
 - Field sync with a fake `gh`: creates missing fields, appends only missing options, keeps existing option ids, and is idempotent on a second run.
 - Gateway with a fake `gh`: sets the Epic/Feature values, leaves other fields untouched, clears a removed feature, refuses a missing option naming `story group --sync-fields`, and skips when the fields are absent.
-- Real exercise: `story group` on this backlog, and `ask_jev` on sampled Varsity cards.
+- Real exercise: `story group` on this backlog, and `ask_jev` on sampled Example cards.
 
 ### Axiology (guardrails)
 
@@ -112,7 +112,7 @@ See the acceptance criteria in ST-214. In short: a named epic and feature on eve
 
 1. Story ST-214, then a kickoff test plan (this doc).
 2. Red→green, per slice: taxonomy → questions and interpretation → classifiers → repository and saga → command → frontmatter and card → GitHub fields.
-3. Verify: `cargo test --locked`, `npm test`, a real `story group` run, and `ask_jev` sampling of Varsity cards.
+3. Verify: `cargo test --locked`, `npm test`, a real `story group` run, and `ask_jev` sampling of Example cards.
 4. PR declaring `Stories: ST-214 (#issue)`; story-accept with evidence.
 
 Recovery:
@@ -120,7 +120,7 @@ Recovery:
 - A saga step fails → compensate and report the step.
 - An option is missing on GitHub → the push fails and names `story group --sync-fields`. Field sync is idempotent, so re-running it is the fix.
 
-## Proposed Varsity taxonomy (owner to confirm)
+## Proposed Example taxonomy (owner to confirm)
 
 | Epic | Features |
 |---|---|

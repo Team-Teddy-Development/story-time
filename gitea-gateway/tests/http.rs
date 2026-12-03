@@ -139,7 +139,7 @@ fn http_private_literal_boundaries_are_accepted() {
         "http://172.31.255.255",
         "http://192.168.0.0",
         "http://192.168.255.255",
-        "http://192.168.1.56:30003/prefix",
+        "http://192.168.0.10:30003/prefix",
         "http://[fc00::]",
         "http://[fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff]",
         "http://[fd12:3456:789a::56]:30003/prefix",
@@ -176,7 +176,7 @@ fn http_nonprivate_literal_boundaries_and_hostnames_are_rejected() {
         "http://[::]",
         "http://[ff02::1]",
         "http://[2001:4860:4860::8888]",
-        "http://[::ffff:192.168.1.56]",
+        "http://[::ffff:192.168.0.10]",
         "http://localhost",
         "http://gitea.internal",
     ] {
@@ -191,9 +191,9 @@ fn http_nonprivate_literal_boundaries_and_hostnames_are_rejected() {
 #[test]
 fn private_bases_still_reject_userinfo_queries_and_fragments() {
     for base in [
-        "http://user:password@192.168.1.56:30003",
+        "http://user:password@192.168.0.10:30003",
         "http://user@[fd12:3456:789a::56]:30003",
-        "http://192.168.1.56:30003/?token=secret",
+        "http://192.168.0.10:30003/?token=secret",
         "http://[fd12:3456:789a::56]:30003/#fragment",
         "https://example.com/#fragment",
     ] {

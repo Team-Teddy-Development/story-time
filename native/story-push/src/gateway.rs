@@ -1254,11 +1254,14 @@ fn github_update(
         None,
     )?)?;
     if let Some(url) = current["url"].as_str() {
-        let expected = format!("https://github.com/{repo}/issues/");
-        if !url
-            .to_ascii_lowercase()
-            .starts_with(&expected.to_ascii_lowercase())
-        {
+        let at = |kind: &str| {
+            url.to_ascii_lowercase()
+                .starts_with(&format!("https://github.com/{repo}/{kind}/").to_ascii_lowercase())
+        };
+        if at("pull") {
+            return Err(TrackerError::permanent(pull_request_remote(id)));
+        }
+        if !at("issues") {
             return Err(TrackerError::permanent(format!(
                 "Issue {id} was transferred out of {repo}."
             )));
@@ -1343,11 +1346,15 @@ fn mirror_fields(
     }
 }
 
+/// ST-209: a card linked to a pull request is a wrong link, not a transferred issue.
+fn pull_request_remote(id: &str) -> String {
+    format!("Remote #{id} names a pull request, not an issue. Link the card to its issue.")
+}
+
 fn github_rest_remote(repo: &str, issue: &Value) -> Result<Remote, TrackerError> {
     if issue.get("pull_request").is_some() {
-        return Err(TrackerError::permanent(
-            "GitHub returned a pull request instead of an issue.",
-        ));
+        let id = value_id(&issue["number"]).unwrap_or_default();
+        return Err(TrackerError::permanent(pull_request_remote(&id)));
     }
     let id = value_id(&issue["number"])?;
     let url = format!("https://github.com/{repo}/issues/{id}");
@@ -1474,6 +1481,15 @@ impl Gateway {
     }
 
     /// The configured repository, `owner/name`, for GitHub and Gitea.
+    /// One issue of a Gitea tracker, as `GET /repos/{owner}/{repo}/issues/{n}` returns it. A
+    /// pull request is an issue there, with `pull_request` set (ST-161, `check-pr`).
+    pub(crate) fn gitea_issue(&self, n: u64) -> Result<Value, String> {
+        match &self.backend {
+            Backend::Gitea(gitea) => gitea.api(Method::GET, &format!("/issues/{n}"), None),
+            _ => Err("The tracker is not Gitea.".into()),
+        }
+    }
+
     pub(crate) fn repo_name(&self) -> Option<String> {
         match &self.backend {
             Backend::Github { repo, .. } => Some(repo.clone()),

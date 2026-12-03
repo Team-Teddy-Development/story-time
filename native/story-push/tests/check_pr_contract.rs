@@ -389,3 +389,55 @@ fn json_output_carries_only_the_report_on_stdout() {
     assert_eq!(report["references"][0]["partial"], true);
     assert_eq!(report["findings"][0]["rule"], 2);
 }
+
+// ST-165: every finding of every named story in one run.
+#[test]
+fn a_pull_request_link_and_an_unaccepted_card_are_both_reported() {
+    let r = Repo::github();
+    r.card("backlog", "ST-001", "in-progress", Some(5), OPEN);
+    common::respond(
+        &r.0,
+        "api repos/acme/shop/issues/24 ",
+        0,
+        "PULL_REQUEST\n",
+        "",
+    );
+    let o = r.check("Stories: ST-001 (#24)", "fail", false);
+    assert_eq!(o.status.code(), Some(1), "{}", err(&o));
+    assert!(err(&o).contains("#24: is a pull request"), "{}", err(&o));
+    assert!(
+        err(&o).contains("ST-001 is in-progress with 1 unticked criteria"),
+        "{}",
+        err(&o)
+    );
+}
+
+#[test]
+fn a_failed_lookup_and_an_unaccepted_card_are_both_reported() {
+    let r = Repo::github();
+    r.card("backlog", "ST-001", "in-progress", Some(5), OPEN);
+    common::respond(&r.0, "api repos/acme/shop/issues/24 ", 1, "", "HTTP 502");
+    let o = r.check("Stories: ST-001 (#24)", "warn", false);
+    assert!(err(&o).contains("#24: issue lookup failed"), "{}", err(&o));
+    assert!(
+        err(&o).contains("ST-001 is in-progress with 1 unticked criteria"),
+        "{}",
+        err(&o)
+    );
+}
+
+#[test]
+fn a_reference_with_no_card_gets_one_finding_and_no_acceptance_finding() {
+    let r = Repo::github();
+    r.issue(5, "story\n");
+    let o = r.check("Stories: ST-009 (#5)", "fail", false);
+    assert_eq!(o.status.code(), Some(1), "{}", err(&o));
+    assert!(err(&o).contains("ST-009: card not found"), "{}", err(&o));
+    assert!(!err(&o).contains("unticked"), "{}", err(&o));
+    assert_eq!(
+        err(&o).matches("ST-009").count(),
+        err(&o).matches("ST-009: card not found").count(),
+        "{}",
+        err(&o)
+    );
+}

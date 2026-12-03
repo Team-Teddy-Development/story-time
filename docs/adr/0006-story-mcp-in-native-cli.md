@@ -6,7 +6,7 @@ Status: Accepted for ST-007 refinement, 2026-11-14. Hosted mode (`story mcp --ht
 
 Agents use story-time through shell commands. ST-007 asks for MCP tools that read and update stories. ST-011 asks for a Neo4j graph through the same MCP boundary. Article VIII requires Rust, and a wrapper around the historical Node CLI does not qualify.
 
-Every `story` command is native Rust in `native/story-push` (ADR 0003, superseded in part). The commands return rendered strings, select the repository from the current directory and environment variables, and report free-text errors. `story set` and `story note` overwrite files without a lock or a precondition. The repository already has one Rust MCP, `tools/cartographer-preflight` (ADR 0002): a synchronous, hand-written stdio JSON-RPC loop with fixed targets.
+Every `story` command is native Rust in `native/story-push` (ADR 0003, superseded in part). The commands return rendered strings, select the repository from the current directory and environment variables, and report free-text errors. `story set` and `story note` overwrite files without a lock or a precondition. The repository already has one Rust MCP, an admission preflight tool (ADR 0002, since removed): a synchronous, hand-written stdio JSON-RPC loop with fixed targets.
 
 The target clients are Claude Code and Codex on the owner's machine. Both launch stdio servers from a command and arguments. The current MCP revision, 2026-07-28, is stateless with per-request metadata; revisions up to 2025-11-25 use an `initialize` handshake.
 
@@ -22,7 +22,7 @@ The evidence, inventory, and full contracts are in the [ST-006 spike record](../
 
 **Tool scope.** The default server is read-only: `story_config`, `story_list`, `story_show`, and `story_lint`. With `--write`, it adds `story_update`, `story_note`, and `story_create`. Writes take the repository lock that adoption already uses, require the file's SHA-256 from a prior read, and apply the CLI's lifecycle rules with no force option. `story_update` also refuses `status=done` (`lifecycle_refused`, rules `accept.criteria_ticked` and `accept.evidence_present`) until every criterion is ticked and the Evidence section is filled, because only story-accept establishes completion; CLI `story set` is unchanged. No tool pushes to a tracker, reads a tracker token, or uses the network. Resources and prompts are not exposed; the installed skills already carry the workflow text.
 
-**Errors and audit.** Protocol faults use JSON-RPC and MCP codes (`-32700`, `-32600`, `-32601`, `-32602`, `-32022`). Domain faults are tool results with `isError: true` and a stable `code`. Write results return the before and after hashes, the changelog line, and the next publish step for the repository's `sync` policy. Every result passes a token redactor. Each call writes one value-free audit line to stderr.
+**Errors and audit.** Protocol faults use JSON-RPC and MCP codes (`-32700`, `-32600`, `-32601`, `-32602`, `-32022`). Domain faults are tool results with `isError: true` and a stable `code`, carried as JSON text with no `structuredContent` (ST-236: MCP SDK clients validate `structuredContent` against the output schema even on an error). Write results return the before and after hashes, the changelog line, and the next publish step for the repository's `sync` policy. Every result passes a token redactor. Each call writes one value-free audit line to stderr.
 
 **Graph.** ST-011 extends this server behind its own opt-in flag. It depends on the read slice, not on the write slice.
 

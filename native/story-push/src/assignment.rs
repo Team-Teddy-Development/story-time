@@ -3,6 +3,7 @@ use crate::{
     lenient_story::Js,
     lint, list, rank, Failure,
 };
+mod status;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -284,9 +285,12 @@ fn eligible<'a>(stories: &'a [Js], root: &Path, statuses: &[&str]) -> Result<Vec
     Ok(result)
 }
 fn legacy_ids(root: &Path, ledger: &Ledger) -> Result<Vec<String>, String> {
+    legacy_ids_in(&legacy_dirs(root)?, ledger)
+}
+/// The backlog directory of every registered worktree.
+fn legacy_dirs(root: &Path) -> Result<Vec<PathBuf>, String> {
     let worktrees = git(root, &["worktree", "list", "--porcelain", "-z"])?;
-    let mut ids = std::collections::BTreeSet::new();
-    let mut headers = std::collections::HashMap::new();
+    let mut dirs = Vec::new();
     for field in worktrees.split('\0') {
         let Some(path) = field.strip_prefix("worktree ") else {
             continue;
@@ -302,8 +306,16 @@ fn legacy_ids(root: &Path, ledger: &Ledger) -> Result<Vec<String>, String> {
         };
         let loaded = config::load(Some(file.to_str().ok_or("Worktree path is not UTF-8.")?))?;
         let settings = config::parse(&loaded.raw)?;
-        let dir = list::backlog_dir(None, worktree, &settings)?;
-        for story in list::headers(&dir, &mut headers)? {
+        dirs.push(list::backlog_dir(None, worktree, &settings)?);
+    }
+    Ok(dirs)
+}
+/// In-progress stories in `dirs` that no recorded claim owns.
+fn legacy_ids_in(dirs: &[PathBuf], ledger: &Ledger) -> Result<Vec<String>, String> {
+    let mut ids = std::collections::BTreeSet::new();
+    let mut headers = std::collections::HashMap::new();
+    for dir in dirs {
+        for story in list::headers(dir, &mut headers)? {
             let id = story.get("id").string();
             if story.get("status").string() == "in-progress"
                 && !ledger.claims.iter().any(|c| c.story_id == id)
@@ -313,6 +325,20 @@ fn legacy_ids(root: &Path, ledger: &Ledger) -> Result<Vec<String>, String> {
         }
     }
     Ok(ids.into_iter().collect())
+}
+/// Takes the exclusive assignment lock; it is released when the file is dropped.
+fn lock_state(state_dir: &Path) -> Result<File, String> {
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(state_dir.join("lock"))
+        .map_err(|e| e.to_string())?;
+    lock.lock()
+        .map_err(|e| format!("Cannot lock assignment state: {e}"))?;
+    Ok(lock)
 }
 fn reply(
     reason: &str,
@@ -496,18 +522,12 @@ pub fn run(args: &[String]) -> Result<(String, u8), Failure> {
     )?);
     let state_dir = common.join("story-assignment");
     fs::create_dir_all(&state_dir).map_err(|e| format!("Cannot create assignment state: {e}"))?;
-    let lock = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .open(state_dir.join("lock"))
-        .map_err(|e| e.to_string())?;
-    lock.lock()
-        .map_err(|e| format!("Cannot lock assignment state: {e}"))?;
+    let lock = lock_state(&state_dir)?;
     let path = state_dir.join("ledger.json");
     let mut ledger = load(&path)?;
+    if op == "status" {
+        return status::run(lock, &state_dir, &path, ledger, &root);
+    }
     let dir = list::backlog_dir(None, &root, &settings)?;
     if let Some(recovery) = recovery {
         return recovery.run(&root, &path, ledger, &list::stories(&dir, None)?);
