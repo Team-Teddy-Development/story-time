@@ -329,6 +329,19 @@ impl Http {
     fn stderr(&self) -> String {
         self.log.lock().unwrap().join("\n")
     }
+    /// The stderr read so far, once a line holds `needle` or after 10 seconds. A thread reads
+    /// stderr into `log` while the test runs, so the audit line of a call that just returned
+    /// can still be on its way.
+    fn stderr_with(&self, needle: &str) -> String {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let text = self.stderr();
+            if text.contains(needle) || std::time::Instant::now() >= deadline {
+                return text;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
 }
 impl Drop for Http {
     fn drop(&mut self) {
@@ -1062,7 +1075,7 @@ fn a_client_limited_to_an_org_uses_no_repository_of_another_org() {
         let refused = server.call_as(SCOPED, tool, arguments);
         assert_eq!(refused["error"], unknown["error"], "{tool}: {refused}");
     }
-    let audit = server.stderr();
+    let audit = server.stderr_with("\"tool\":\"story_list\"");
     let line = audit
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())

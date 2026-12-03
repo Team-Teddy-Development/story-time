@@ -96,7 +96,7 @@ The **principle-invest** skill holds the quality bar all of them apply.
 
 ## The `story` tool
 
-Use installed Rust `story` for `init`, `push`, `adopt preview`, `plan`, `config`, `show`, `list`, `lint`, `stats`, `secret`, `issues`, `note`, `machine`, `mcp`, `export`, `new`, `rank`, `pr-plan`, `assignment`, `set`, `split`, `sprint`, `forecast`, `estimates`, `burndown`, `burnup`, `table`, `judge`, `group`, `taxonomy`, `check-pr`, `sync-merge`, `help`, `released`, and `metrics`.
+Use installed Rust `story` for `init`, `push`, `adopt preview`, `plan`, `config`, `show`, `list`, `lint`, `stats`, `secret`, `issues`, `note`, `machine`, `mcp`, `export`, `new`, `rank`, `pr-plan`, `assignment`, `set`, `split`, `sprint`, `forecast`, `estimates`, `burndown`, `burnup`, `table`, `judge`, `group`, `taxonomy`, `check-pr`, `sync-merge`, `toil`, `help`, `released`, and `metrics`.
 The skill installer copies skills only; install the executable separately.
 Read `.story-time/settings.json` before selecting a tracker. Install the native
 command from the repository root:
@@ -106,7 +106,7 @@ cargo install --path native/story-push --locked
 ```
 
 `story push` runs entirely in Rust. Do not invoke the historical Node push
-handler. `story init`, `story adopt preview`, `story plan`, `story config`, `story show`, `story list`, `story lint`, `story stats`, `story secret`, `story issues`, `story note`, `story machine`, `story mcp`, `story export`, `story new`, `story rank`, `story pr-plan`, `story assignment`, `story set`, `story split`, `story sprint`, `story forecast`, `story estimates`, `story burndown`, `story burnup`, `story table`, `story judge`, `story group`, `story taxonomy`, `story check-pr`, `story sync-merge`, `story help`, `story released`, and `story metrics` also run entirely in Rust. No command needs Node.
+handler. `story init`, `story adopt preview`, `story plan`, `story config`, `story show`, `story list`, `story lint`, `story stats`, `story secret`, `story issues`, `story note`, `story machine`, `story mcp`, `story export`, `story new`, `story rank`, `story pr-plan`, `story assignment`, `story set`, `story split`, `story sprint`, `story forecast`, `story estimates`, `story burndown`, `story burnup`, `story table`, `story judge`, `story group`, `story taxonomy`, `story check-pr`, `story sync-merge`, `story toil`, `story help`, `story released`, and `story metrics` also run entirely in Rust. No command needs Node.
 Plan JSON is the default output; other commands use `--json`.
 
 The separate Rust `gitea-gateway story-push` interface remains available in
@@ -126,8 +126,7 @@ part of either Rust push execution path.
 | `story plan --snapshot` | Capture a complete version-1 request with current source identity and hashes. Native Rust; read-only |
 | `story plan --from request.json [--output docs/planning/name.json]` | Generate a local JSON proposal; explicit output also writes Markdown, with reviewed hashes required for both replacements. Native Rust |
 | `story new --title T [--statement S] [--ac A]... [--type story\|spike\|bug\|chore] [--image PATH]...` | Create a draft with the next id. Each `--image` (PNG, JPEG, GIF or WebP, at most 5 MiB, 10 per story) is copied to `<backlogDir>/assets/<ID>/` and linked under `## Images`. In a git repo the id is above every id on all local and remote-tracking branches; `git fetch` first so other branches' ids are seen. Native Rust |
-| `story list [--status S] [--sprint ID]` | List stories, optionally those in one sprint. Native Rust; read-only |
-| `story show <id>` | Print one story. Native Rust; read-only |
+| `story list [--status S] [--sprint ID]` / `story show <id>` | List stories, optionally those in one sprint, or print one story. Native Rust; read-only |
 | `story metrics --from YYYY-MM-DD --to YYYY-MM-DD [--json]` | Throughput, WIP, cycle time and velocity for a window from changelog events, with gaps `unknown`. Native Rust; read-only |
 | `story sprint show <YYYY-Snn> [--json]` | A sprint's dates, committed set with points, dated adds and drops, and done set, from changelog events. Native Rust; read-only |
 | `story burndown --sprint <YYYY-Snn> [--today YYYY-MM-DD] [--json \| --svg]` | Remaining points per day for a sprint: scope, remaining, the ideal line, weekends and today, with unsized stories `unknown`; `--svg` prints a static 640x320 chart to paste in a PR or issue. Native Rust; read-only |
@@ -135,7 +134,8 @@ part of either Rust push execution path.
 | `story forecast (--sprint ID \| --epic ID \| --ids A,B) [--today D] [--seed N] [--json]` | 50% and 85% completion dates from 10,000 seeded runs over closed-sprint velocity; fewer than 3 closed sprints and unsized stories stay `unknown`. Native Rust; read-only |
 | `story check-pr [--body-file F] [--json]` | Check a PR's `Stories:` line, acceptance, and closing keywords (CI). Reads `PR_BODY`, `IS_INCIDENT`, `STORY_ACCEPTANCE`, `REPO`. Native Rust; read-only |
 | `story sync-merge [--all] [--from SHA] [--workflow F] [--json]` | Mirror merged cards to their issues and comment once per PR on each named issue (CI, after a push to the default branch; GitHub and Gitea). Native Rust |
-| `story lint [id...] [--json]` | INVEST / Definition of Ready check. Exit 1 if any story has errors. Native Rust; read-only |
+| `story lint [id...] [--json]` | INVEST / Definition of Ready check, and with no ids the toil ledger codes (`toil.spike`, `toil.closed-with-playbook`, `toil.orphan-playbook`, `toil.must-is-prose`, `toil.table-drift`) under id `toil`. Exit 1 on errors. Native Rust; read-only |
+| `story toil record <task-id> --evidence URL [--context C] [--date D] [--dry-run]` / `list` / `show <task-id>` / `set <task-id> ...` / `render` | Count routine work done by hand in `backlog/toil.toml` (settings `toil`: `threshold` 3, `ledger`, `table`, `playbooks`, `spikeSeverity`). A record counts once per task, day and context. At the threshold, run `story new --type spike --toil <task-id>`: it prefills the could/should question and both exits and links the spike on the row; accepting it needs `story toil set <task-id> --story ID` or `--no ending\|judgment\|cost --reason TEXT`. Never hand-edit the rendered table. Native Rust |
 | `story rank [--limit N] [--include-refined]` | WSJF ranking of ready, unblocked stories, why others were excluded, and the refined review queue, oldest first. Native Rust; read-only |
 | `story set <id> key=value... [--note N] [--image PATH]...` | Update fields with a changelog entry. `status=ready` is lint-gated. `--image` adds images (key=value pairs optional), numbered after the story's last one, at most 10 per story. Native Rust |
 | `story note <id> "why"` | Log a prose edit (sections) in the changelog. Native Rust |
