@@ -1,4 +1,4 @@
-//! Toil tracking (ST-237): routine work done by hand is a defect in the system. Each time a
+//! Toil tracking (ST-242): routine work done by hand is a defect in the system. Each time a
 //! routine task is done by hand it is recorded in a ledger; at the threshold (default 3) the
 //! task is a habit and `story lint` requires a time-boxed spike that answers whether the task
 //! can be removed or made a reusable utility, and whether it should be.

@@ -32,7 +32,7 @@ pub fn run(args: &[String]) -> Result<String, Failure> {
     let _lock = adoption_apply::lock_for_write(&loaded.root)?;
     let date = Utc::now().format("%Y-%m-%d").to_string();
     let story = match flags.value("toil") {
-        // ST-237: a spike for a toil row, opened through the spike saga.
+        // ST-242: a spike for a toil row, opened through the spike saga.
         Some(task) => {
             if flags.value("type").is_some_and(|t| t != "spike") {
                 return Err("--toil files a spike; leave out --type or use --type spike.".into());

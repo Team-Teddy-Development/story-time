@@ -1,4 +1,4 @@
-//! ST-237: the toil tools of `story mcp`, which read and write the same ledger as `story toil`.
+//! ST-242: the toil tools of `story mcp`, which read and write the same ledger as `story toil`.
 
 use serde_json::{json, Value};
 use std::{

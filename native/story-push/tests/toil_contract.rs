@@ -1,4 +1,4 @@
-//! ST-237: `story toil`, the toil lint codes, and `story new --type spike --toil`, run through
+//! ST-242: `story toil`, the toil lint codes, and `story new --type spike --toil`, run through
 //! the built binary against a throwaway project.
 
 use serde_json::Value;

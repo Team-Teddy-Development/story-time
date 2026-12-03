@@ -730,7 +730,7 @@ fn spike_unblocks(s: &Js, ctx: &Context) -> Found {
     let Some(stories) = ctx.stories.filter(|_| is_spike(s) && !closed) else {
         return none();
     };
-    // ST-237: a spike filed for a toil row unblocks that row's decision; the accept gate makes
+    // ST-242: a spike filed for a toil row unblocks that row's decision; the accept gate makes
     // it name the removing story or a recorded no.
     if matches!(s.get("toil"), Js::Str(task) if !task.is_empty()) {
         return none();
@@ -858,7 +858,7 @@ pub fn run(args: &[String]) -> Result<(String, u8), Failure> {
     for story in &targets {
         results.push((story, lint_story(story, &ctx)?));
     }
-    // ST-237: the toil ledger is linted with the whole backlog, not with named stories.
+    // ST-242: the toil ledger is linted with the whole backlog, not with named stories.
     let toil = if flags.positional.is_empty() {
         crate::toil::project::lint_findings(&loaded.root, &settings, &all)?
     } else {

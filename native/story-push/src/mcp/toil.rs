@@ -1,4 +1,4 @@
-//! ST-237: the toil tools. `story_toil_list` and `story_toil_show` read the ledger;
+//! ST-242: the toil tools. `story_toil_list` and `story_toil_show` read the ledger;
 //! under `--write`, `story_toil_record` and `story_toil_set` change it through the same use
 //! cases as `story toil record` and `story toil set`, under the repository lock. A registry
 //! server proposes story changes as pull requests and has no ledger path for that yet, so it
