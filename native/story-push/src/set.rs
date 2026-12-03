@@ -205,6 +205,12 @@ pub(crate) fn apply(
         }
     }
 
+    // ST-242: a spike filed for a toil row is accepted only once the row names its outcome.
+    let done = |s: &Js| matches!(s.get("status"), Js::Str(st) if st == "done");
+    if done(&next) && !done(current) {
+        crate::toil::project::acceptance_at(root, &next).map_err(Refusal::Other)?;
+    }
+
     let summary = changes
         .iter()
         .map(|(key, _)| format!("{key}={}", display(&next, key)))
