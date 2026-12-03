@@ -33,7 +33,7 @@ impl Severity {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Finding {
     pub(crate) rule: &'static str,
     pub(crate) invest: &'static str,
@@ -730,6 +730,10 @@ fn spike_unblocks(s: &Js, ctx: &Context) -> Found {
     let Some(stories) = ctx.stories.filter(|_| is_spike(s) && !closed) else {
         return none();
     };
+    // ST-237: a spike filed for a toil row unblocks that row, which toil.spike-unresolved checks.
+    if matches!(s.get("toil"), Js::Str(task) if !task.is_empty()) {
+        return none();
+    }
     let id = s.get("id");
     for x in stories {
         let listed = match x.get("depends_on") {
@@ -853,6 +857,14 @@ pub fn run(args: &[String]) -> Result<(String, u8), Failure> {
     for story in &targets {
         results.push((story, lint_story(story, &ctx)?));
     }
+    let toil = if flags.positional.is_empty() {
+        toil_entry(&settings, &loaded.root, &dir, &all)?
+    } else {
+        None
+    };
+    if let Some((entry, findings)) = &toil {
+        results.push((entry, findings.clone()));
+    }
     let code = u8::from(results.iter().any(|(_, f)| !ready(f)));
     let output = if flags.has("json") {
         Js::Arr(results.iter().map(|(s, f)| json(s, f)).collect()).json()
@@ -917,6 +929,43 @@ fn human(story: &Js, findings: &[Finding]) -> String {
         }))
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// ST-237: the toil ledger's findings as one more lint entry, `id` `toil`, when the project uses
+/// toil at all. A targeted `story lint <id>` leaves it out.
+fn toil_entry(
+    settings: &serde_json::Value,
+    root: &Path,
+    dir: &Path,
+    stories: &[Js],
+) -> Result<Option<(Js, Vec<Finding>)>, String> {
+    let toil = crate::toil::Settings::from(settings, root, dir);
+    let fields: Vec<[String; 4]> = stories
+        .iter()
+        .map(|s| {
+            ["id", "type", "status", "toil"].map(|k| match s.get(k) {
+                Js::Str(v) => v.clone(),
+                _ => String::new(),
+            })
+        })
+        .collect();
+    let refs: Vec<crate::toil::StoryRef> = fields
+        .iter()
+        .map(|[id, kind, status, task]| crate::toil::StoryRef {
+            id,
+            kind,
+            status,
+            toil: (!task.is_empty()).then_some(task.as_str()),
+        })
+        .collect();
+    let found = crate::toil::findings(&crate::toil::Disk, &toil, root, &refs)?;
+    Ok(found.map(|findings| {
+        let entry = Js::Obj(vec![
+            ("id".into(), Js::Str("toil".into())),
+            ("title".into(), Js::Str("Toil ledger".into())),
+        ]);
+        (entry, findings)
+    }))
 }
 
 /// `team.refinedStaleDays` from validated settings.

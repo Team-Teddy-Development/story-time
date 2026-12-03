@@ -96,7 +96,7 @@ The **principle-invest** skill holds the quality bar all of them apply.
 
 ## The `story` tool
 
-Use installed Rust `story` for `init`, `push`, `adopt preview`, `plan`, `config`, `show`, `list`, `lint`, `stats`, `secret`, `issues`, `note`, `machine`, `mcp`, `export`, `new`, `rank`, `pr-plan`, `assignment`, `set`, `split`, `sprint`, `forecast`, `estimates`, `burndown`, `burnup`, `table`, `judge`, `group`, `taxonomy`, `check-pr`, `sync-merge`, `help`, `released`, and `metrics`.
+Use installed Rust `story` for `init`, `push`, `adopt preview`, `plan`, `config`, `show`, `list`, `lint`, `stats`, `secret`, `issues`, `note`, `machine`, `mcp`, `export`, `new`, `rank`, `pr-plan`, `assignment`, `set`, `split`, `sprint`, `forecast`, `estimates`, `burndown`, `burnup`, `table`, `judge`, `group`, `taxonomy`, `check-pr`, `sync-merge`, `toil`, `help`, `released`, and `metrics`.
 The skill installer copies skills only; install the executable separately.
 Read `.story-time/settings.json` before selecting a tracker. Install the native
 command from the repository root:
@@ -106,7 +106,7 @@ cargo install --path native/story-push --locked
 ```
 
 `story push` runs entirely in Rust. Do not invoke the historical Node push
-handler. `story init`, `story adopt preview`, `story plan`, `story config`, `story show`, `story list`, `story lint`, `story stats`, `story secret`, `story issues`, `story note`, `story machine`, `story mcp`, `story export`, `story new`, `story rank`, `story pr-plan`, `story assignment`, `story set`, `story split`, `story sprint`, `story forecast`, `story estimates`, `story burndown`, `story burnup`, `story table`, `story judge`, `story group`, `story taxonomy`, `story check-pr`, `story sync-merge`, `story help`, `story released`, and `story metrics` also run entirely in Rust. No command needs Node.
+handler. `story init`, `story adopt preview`, `story plan`, `story config`, `story show`, `story list`, `story lint`, `story stats`, `story secret`, `story issues`, `story note`, `story machine`, `story mcp`, `story export`, `story new`, `story rank`, `story pr-plan`, `story assignment`, `story set`, `story split`, `story sprint`, `story forecast`, `story estimates`, `story burndown`, `story burnup`, `story table`, `story judge`, `story group`, `story taxonomy`, `story check-pr`, `story sync-merge`, `story toil`, `story help`, `story released`, and `story metrics` also run entirely in Rust. No command needs Node.
 Plan JSON is the default output; other commands use `--json`.
 
 The separate Rust `gitea-gateway story-push` interface remains available in
@@ -135,7 +135,7 @@ part of either Rust push execution path.
 | `story forecast (--sprint ID \| --epic ID \| --ids A,B) [--today D] [--seed N] [--json]` | 50% and 85% completion dates from 10,000 seeded runs over closed-sprint velocity; fewer than 3 closed sprints and unsized stories stay `unknown`. Native Rust; read-only |
 | `story check-pr [--body-file F] [--json]` | Check a PR's `Stories:` line, acceptance, and closing keywords (CI). Reads `PR_BODY`, `IS_INCIDENT`, `STORY_ACCEPTANCE`, `REPO`. Native Rust; read-only |
 | `story sync-merge [--all] [--from SHA] [--workflow F] [--json]` | Mirror merged cards to their issues and comment once per PR on each named issue (CI, after a push to the default branch; GitHub and Gitea). Native Rust |
-| `story lint [id...] [--json]` | INVEST / Definition of Ready check. Exit 1 if any story has errors. Native Rust; read-only |
+| `story lint [id...] [--json]` | INVEST / Definition of Ready check. Exit 1 if any story has errors. A whole-backlog run adds a `toil` entry for the ledger `story toil` keeps (`story help`; the spike skill). Native Rust; read-only |
 | `story rank [--limit N] [--include-refined]` | WSJF ranking of ready, unblocked stories, why others were excluded, and the refined review queue, oldest first. Native Rust; read-only |
 | `story set <id> key=value... [--note N] [--image PATH]...` | Update fields with a changelog entry. `status=ready` is lint-gated. `--image` adds images (key=value pairs optional), numbered after the story's last one, at most 10 per story. Native Rust |
 | `story note <id> "why"` | Log a prose edit (sections) in the changelog. Native Rust |

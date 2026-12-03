@@ -3,7 +3,7 @@
 ## Find the story before editing
 
 Use this repository's installed native `story` executable for `init`, `push`,
-`adopt`, `plan`, `config`, `show`, `secret`, `issues` (a read-only list of open Gitea issues), `list`, `lint`, `stats`, `note`, `set`, `split`, `sprint`, `forecast`, `estimates`, `burndown`, `burnup`, `machine`, `mcp`, `export`, `new`, `rank`, `pr-plan`, `assignment`, `table`, `judge`, `group`, `taxonomy`, `check-pr`, `sync-merge`, `help`, and
+`adopt`, `plan`, `config`, `show`, `secret`, `issues` (a read-only list of open Gitea issues), `list`, `lint`, `stats`, `note`, `set`, `split`, `sprint`, `forecast`, `estimates`, `burndown`, `burnup`, `machine`, `mcp`, `export`, `new`, `rank`, `pr-plan`, `assignment`, `table`, `judge`, `group`, `taxonomy`, `check-pr`, `sync-merge`, `toil` (the toil ledger: count routine work done by hand), `help`, and
 `metrics` (read-only delivery figures from changelog status events), and `released` (read-only: which done stories a running commit contains).
 Build it with `cargo install --path native/story-push --locked`.
 Native `story` runs every command and needs no Node or

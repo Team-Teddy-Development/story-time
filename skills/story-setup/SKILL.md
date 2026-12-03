@@ -237,8 +237,8 @@ Show the effective config from `story config` and say how it will be used:
   prints the `gh` or `az boards` command that creates the item.
 - With sync `ask` or `auto`, `story push <id>` creates or updates the
   tracker item and records `remote` / `remote_url` in the story.
-- **story-pick** uses `team.wipLimit` and `team.sprintDays`. Lint uses `team.refinedStaleDays`.
-  **refinement** records missing velocity. **sprint-planning** uses supplied goal,
+- **story-pick** uses `team.wipLimit` and `team.sprintDays`. Lint uses `team.refinedStaleDays`
+  and optional `toil` (`ledger`, `threshold` 3, `playbookDir`, `spike`). **refinement** records missing velocity. **sprint-planning** uses supplied goal,
   calendar, budget, and reserve for local proposals. Install native `story` separately.
 - **story-ready** and **story-accept** add `definitionOfReady` and
   `definitionOfDone` to their checklists.

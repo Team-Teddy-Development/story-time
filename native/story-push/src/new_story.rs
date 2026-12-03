@@ -9,7 +9,7 @@ use crate::{
     list::{self, backlog_dir, CreateError},
     next_id::{format_id, next_id, number},
     story_images::{self, Image},
-    Failure,
+    toil, Failure,
 };
 use chrono::Utc;
 use std::path::Path;
@@ -29,16 +29,41 @@ pub fn run(args: &[String]) -> Result<String, Failure> {
             .unwrap_or_else(|_| settings["prefix"].as_str().unwrap_or("ST").to_owned()),
     };
     let images = story_images::from_paths(&flags.values("image").unwrap_or_default())?;
+    let toil = toil_task(&flags, &settings, &loaded.root, &dir)?;
     let _lock = adoption_apply::lock_for_write(&loaded.root)?;
     let date = Utc::now().format("%Y-%m-%d").to_string();
     let story =
         create(&flags, &images, &dir, &prefix, &date, usize::MAX, 0.0).map_err(String::from)?;
     let id = story.get("id").string();
+    if let Some((task, toil)) = toil {
+        toil::link_spike(&mut toil::Disk, &toil, task, &id)
+            .map_err(|e| format!("{id} was created, but its toil row was not linked: {e}"))?;
+    }
     Ok(if flags.has("json") {
         format!("{}\n", story.json())
     } else {
         format!("{id} created: {}\n", dir.join(format!("{id}.md")).display())
     })
+}
+
+/// ST-237: `--toil <task-id>` files the spike a habit needs. Only a spike can take it, and the
+/// row must exist, so nothing is written for a typo.
+fn toil_task<'a>(
+    flags: &'a Flags,
+    settings: &serde_json::Value,
+    root: &Path,
+    dir: &Path,
+) -> Result<Option<(&'a str, toil::Settings)>, String> {
+    let Some(task) = flags.value("toil") else {
+        return Ok(None);
+    };
+    if flags.value("type") != Some("spike") {
+        return Err("--toil files the spike for a toil row; add --type spike.".into());
+    }
+    toil::ledger::require_task_id(task)?;
+    let toil = toil::Settings::from(settings, root, dir);
+    toil::require_row(&toil::Disk, &toil, task)?;
+    Ok(Some((task, toil)))
 }
 
 /// `createStory` followed by `FileSystemStoryRepository.save`, except that an id another process
@@ -79,16 +104,27 @@ pub(crate) fn create(
         .join("\n");
     let mut sections: Vec<(String, Js)> = Vec::new();
     if kind == "spike" {
-        let question = flags
-            .value("question")
-            .unwrap_or("TODO: the one question this spike answers.");
-        sections.push(("Question".into(), text(question)));
-        let exit = if bullets.is_empty() {
-            "- [ ] TODO: decision recorded with evidence"
-        } else {
-            &bullets
+        let task = flags.value("toil");
+        let question = match (flags.value("question"), task) {
+            (Some(question), _) => question.to_owned(),
+            (None, Some(task)) => toil::spike_question(task),
+            (None, None) => "TODO: the one question this spike answers.".into(),
         };
-        sections.push(("Exit Criteria".into(), text(exit)));
+        sections.push(("Question".into(), text(&question)));
+        let toil_exits = task
+            .map(|t| {
+                toil::spike_exits(t)
+                    .map(|e| format!("- [ ] {e}"))
+                    .join("\n")
+            })
+            .unwrap_or_default();
+        let exit = match (toil_exits.is_empty(), bullets.is_empty()) {
+            (true, true) => "- [ ] TODO: decision recorded with evidence".to_owned(),
+            (true, false) => bullets.clone(),
+            (false, true) => toil_exits,
+            (false, false) => format!("{toil_exits}\n{bullets}"),
+        };
+        sections.push(("Exit Criteria".into(), text(&exit)));
     } else {
         let statement = flags.value("statement").unwrap_or(STATEMENT_TODO);
         sections.push(("Story".into(), text(statement)));
@@ -171,8 +207,15 @@ fn draft(
             fields.push((field.into(), Js::Num(js_number::string_to_number(value))));
         }
     }
-    if let Some(timebox) = flags.value("timebox") {
+    let toil_timebox = flags
+        .value("toil")
+        .filter(|_| kind == "spike")
+        .map(|_| "1d");
+    if let Some(timebox) = flags.value("timebox").or(toil_timebox) {
         fields.push(("timebox".into(), text(timebox)));
+    }
+    if let Some(task) = flags.value("toil").filter(|_| kind == "spike") {
+        fields.push(("toil".into(), text(task)));
     }
     fields.extend([
         ("depends_on".into(), Js::Arr(Vec::new())),

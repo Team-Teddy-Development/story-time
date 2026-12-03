@@ -5,7 +5,7 @@ Usage: story <command> [args] [--json]
 Commands:
   new    --title T [--type story|spike|bug|chore] [--statement S] [--ac A]... [--epic E]
          [--persona P] [--size N] [--value N] [--time-criticality N] [--risk-reduction N]
-         [--timebox 2d] [--question Q] [--prefix ST]
+         [--timebox 2d] [--question Q] [--toil TASK-ID] [--prefix ST]
   list   [--status S] [--sprint ID]        List stories
   show   <id>                              Print a story file
   lint   [id...]                           INVEST / Definition of Ready check (exit 1 on errors)
@@ -60,6 +60,13 @@ Commands:
   forecast (--sprint ID | --epic ID | --ids A,B) [--today YYYY-MM-DD] [--seed N] [--json]
                                            Native: 50% and 85% completion dates from closed-sprint velocity; read-only
   estimates [--json]                       Native: each done story's estimate against its shipped days, with calibration groups; read-only
+  toil   record <task-id> --evidence <link> [--context C] [--description D] [--date D] [--dry-run]
+                                           Native: count a routine task done by hand; at the threshold (3)
+                                           story lint asks for a spike (story new --type spike --toil <task-id>)
+  toil   list | show <task-id>             Native: the toil ledger by count, with its layer breakdown; read-only
+  toil   set <task-id> [--spike ID] [--removed-by ID] [--no REASON] [--layer L] [--playbook P] [--closed true|false]
+                                           Native: link a toil row, or record a "no" with its reason
+  toil   render [--check]                  Native: regenerate the toil table (--check fails on a hand edit)
   check-pr [--body-file F] [--json]
                                            Native: check a PR's Stories: line, acceptance, and closing keywords (CI)
   sync-merge [--all] [--from SHA] [--workflow F] [--json]

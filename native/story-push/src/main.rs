@@ -27,11 +27,13 @@ fn dispatch(args: &[String]) -> (&'static str, u8) {
     if args.len() == 2 && args[0] == "new" && matches!(args[1].as_str(), "--help" | "-h") {
         println!(
             "Usage: story new --title TITLE [--statement TEXT] [--ac CRITERION]...\n\
-            [--type story|spike|bug|chore] [--epic ID] [--image PATH]... [--json]\n\n\
+            [--type story|spike|bug|chore] [--epic ID] [--image PATH]... [--toil TASK-ID] [--json]\n\n\
             Creates a draft story and returns its allocated ID. Use the returned ID\n\
             for subsequent commands; do not assume the next number.\n\
             --image copies a PNG, JPEG, GIF or WebP file (at most 5 MiB, 10 per story)\n\
             to <backlogDir>/assets/<ID>/ and links it under ## Images.\n\
+            --toil files the spike for a toil row (with --type spike): it prefills the\n\
+            question and both exit criteria and links the spike id back to the row.\n\
             Creation is native. This help command is read-only."
         );
         return ("new", 0);

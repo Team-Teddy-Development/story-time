@@ -36,6 +36,24 @@ Link each blocked story to the spike with `depends_on`. `story lint`
 enforces it: an open spike that no story lists in `depends_on` fails
 `spike.unblocks`. If nothing is waiting on the answer, don't run the spike.
 
+### A spike for a habit (toil)
+
+When `story lint` reports `toil.spike`, a routine task has been done by hand
+the threshold number of times (3 by default). File its spike from the row:
+
+```bash
+story new --type spike --toil renumber-ids --title "Spike: remove renumbering ids by hand" --timebox 1d --json
+```
+
+`--toil` prefills the question (could the task be removed or made a reusable
+utility, and should it be, asked top down: code, then a check, then a test)
+and two exit criteria, and writes the spike id back to the row. The spike ends
+in exactly one of two outcomes, recorded on the row before you close it:
+`story toil set renumber-ids --removed-by <story id>` for an estimated story
+that removes the task, or `story toil set renumber-ids --no "<reason>"`. A
+done spike whose row has neither fails `toil.spike-unresolved`. A "no" stops
+further spikes until its reason stops holding; then clear it and spike again.
+
 ## 3. Run it (if asked to do the research)
 
 - Mark it started: `story set <id> status=in-progress`.

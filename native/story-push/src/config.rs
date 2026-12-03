@@ -12,7 +12,7 @@ const TRACKERS: [&str; 6] = ["files", "github", "ado", "gitea", "jira", "linear"
 const PUSHABLE: [&str; 3] = ["github", "ado", "gitea"];
 const SYNC_MODES: [&str; 3] = ["off", "ask", "auto"];
 const ADO_PROCESSES: [&str; 3] = ["agile", "scrum", "basic"];
-const KNOWN_KEYS: [&str; 15] = [
+const KNOWN_KEYS: [&str; 16] = [
     "$schema",
     "tracker",
     "sync",
@@ -28,6 +28,7 @@ const KNOWN_KEYS: [&str; 15] = [
     "definitionOfDone",
     "definitionOfReady",
     "jev",
+    "toil",
 ];
 
 /// The settings file a command reads, before any command-specific validation.
@@ -111,7 +112,7 @@ pub struct Flags {
 }
 impl Flags {
     pub fn parse(args: &[String]) -> Result<Self, Failure> {
-        const BOOLEAN: [&str; 12] = [
+        const BOOLEAN: [&str; 13] = [
             "json",
             "svg",
             "force",
@@ -124,6 +125,7 @@ impl Flags {
             "reassign",
             "sync-fields",
             "write",
+            "check",
         ];
         let mut positional = Vec::new();
         let mut named: HashMap<String, Vec<Option<String>>> = HashMap::new();
@@ -267,6 +269,9 @@ pub fn parse(raw: &Value) -> Result<Value, String> {
     }
     if truthy(object.get("jev")) {
         config.insert("jev".into(), jev(&object["jev"])?);
+    }
+    if let Some(t) = present(object.get("toil")) {
+        config.insert("toil".into(), toil(t)?);
     }
     Ok(Value::Object(config))
 }
@@ -501,6 +506,40 @@ fn jev(j: &Value) -> Result<Value, String> {
     } else {
         json!({})
     })
+}
+
+/// `toil` (ST-237): the ledger path, the habit threshold, the playbook directory, and whether
+/// `toil.spike` is an error or a warning.
+fn toil(t: &Value) -> Result<Value, String> {
+    const KEYS: [&str; 4] = ["ledger", "threshold", "playbookDir", "spike"];
+    if let Some(key) = js_keys(t).into_iter().find(|k| !KEYS.contains(&k.as_str())) {
+        return Err(format!(
+            "Unknown toil key \"{key}\". Use one of: {}.",
+            KEYS.join(", ")
+        ));
+    }
+    let mut toil = Map::new();
+    for key in ["ledger", "playbookDir"] {
+        if let Some(path) = string(prop(t, key), &format!("toil.{key}"))? {
+            toil.insert(key.into(), path);
+        }
+    }
+    if let Some(threshold) = present(prop(t, "threshold")) {
+        if !positive_integer(threshold) {
+            return Err("toil.threshold must be a positive integer.".into());
+        }
+        toil.insert("threshold".into(), threshold.clone());
+    }
+    if let Some(spike) = present(prop(t, "spike")) {
+        if !matches!(spike.as_str(), Some("error" | "warning")) {
+            return Err(format!(
+                "toil.spike must be \"error\" or \"warning\"; got \"{}\".",
+                js_string(spike)
+            ));
+        }
+        toil.insert("spike".into(), spike.clone());
+    }
+    Ok(Value::Object(toil))
 }
 
 /// A field native readers use as a string; stricter than Node, which accepts any value `String(value)` turns into valid text.
