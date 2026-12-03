@@ -8,9 +8,9 @@ Supersedes, once accepted, for repositories served by the hosted server: Alterna
 
 Every story change is a file change. A hosted write opens a `story-time/<ID>` branch and a pull request (ST-133); that PR runs `test`, `Native Gitea Rust`, `story-link` and `story-ids`, and its merge runs `story-sync`, which is serialized by its concurrency group. Since 2026-11-26, 47 of the 52 commits on `main` touched `backlog/`, and 46 `story-time/*` branches exist. The backlog's own bookkeeping is most of the CI queue.
 
-The file backlog also makes ID allocation a scan of every branch (`next_id.rs`), which still races when two writers allocate before either pushes, and it gives search only titles and grep. Varsity's ST-060 spike measured that embeddings at 0.90 similarity catch duplicate cards that keyword search misses.
+The file backlog also makes ID allocation a scan of every branch (`next_id.rs`), which still races when two writers allocate before either pushes, and it gives search only titles and grep. A sibling project's duplicate-search spike measured that embeddings at 0.90 similarity catch duplicate cards that keyword search misses.
 
-The owner, 2026-12-03: "postgres -> state and status, qdrant -> docs, neo4 -> links", "can live on the coffee cluster", "we can add a embeding model on the spark". Precedent: Varsity ADR 0007 keeps the factory's process data in Core's Postgres, because the data layer owns process data too.
+The owner, 2026-12-03: "postgres -> state and status, qdrant -> docs, neo4 -> links", "can live on the coffee cluster", "we can add a embeding model on the spark". Precedent: a sibling project's ADR keeps its process data in its core service's Postgres, because the data layer owns process data too.
 
 ## Decision
 
@@ -26,7 +26,7 @@ The owner, 2026-12-03: "postgres -> state and status, qdrant -> docs, neo4 -> li
 - **Neo4j** keeps the existing sidecar and schema (`Story`, `Epic`, `DEPENDS_ON`, `RELATES_TO`, `IN_EPIC`). Only its feeder changes, from a git-commit comparison to the outbox. `story_graph`'s contract is unchanged.
 - **GitHub issues** (`story-sync`) become a third outbox consumer in a later slice, so tracker sync stops being a CI job on `main`.
 
-**Embeddings run on the Spark.** An `EmbeddingModel` port; the adapter calls an OpenAI-compatible `/v1/embeddings` endpoint served on the Spark. The starting model is `BAAI/bge-small-en-v1.5` (384 dimensions), the one Varsity ST-060 measured on 1,429 of our cards.
+**Embeddings run on the Spark.** An `EmbeddingModel` port; the adapter calls an OpenAI-compatible `/v1/embeddings` endpoint served on the Spark. The starting model is `BAAI/bge-small-en-v1.5` (384 dimensions), the model that duplicate-search spike measured on 1,429 of our cards.
 
 **The read side is GraphRAG.** A new `story_search` tool embeds the question, takes the nearest stories from Qdrant, expands their links in Neo4j to a bounded depth, then hydrates every result from Postgres. Status always comes from Postgres; a result whose projected version is behind is flagged `stale`.
 
@@ -34,7 +34,7 @@ The owner, 2026-12-03: "postgres -> state and status, qdrant -> docs, neo4 -> li
 
 **Ports, so both backends live side by side.** `StoryRepository` (with `StoryReader`), `OutboxReader`, `Checkpoints`, `VectorProjection`, `GraphProjection` and `EmbeddingModel` are traits; the application code depends only on them. The file backlog stays as a `StoryRepository` for local use and for adopters who install story-time without a server. The hosted server for team-teddy repositories uses the Postgres repository.
 
-**Hosting.** Postgres, Qdrant and the projector run on the coffee cluster beside the story-time pod and its Neo4j sidecar, deployed through coffee-apps like the rest. Nothing is deployed by this ADR.
+**Hosting.** Postgres, Qdrant and the projector run on the coffee cluster beside the story-time pod and its Neo4j sidecar, deployed through the cluster's GitOps repository like the rest. Nothing is deployed by this ADR.
 
 ## Consequences
 
