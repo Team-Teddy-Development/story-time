@@ -49,6 +49,7 @@ pub mod story;
 mod story_images;
 mod sync_merge;
 pub mod table;
+pub mod toil;
 mod toml_subset;
 
 use chrono::Utc;
@@ -104,6 +105,7 @@ pub const NATIVE_COMMANDS: &[(&str, Native)] = &[
     ("split", |args| split::run(args).map(|out| (out, 0))),
     ("check-pr", check_pr::run),
     ("sync-merge", sync_merge::run),
+    ("toil", |args| toil::run(args).map(|out| (out, 0))),
     ("help", |args| help::run(args).map(|out| (out, 0))),
 ];
 

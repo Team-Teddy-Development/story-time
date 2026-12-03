@@ -38,6 +38,7 @@ mod retry;
 mod route;
 #[cfg(test)]
 mod schema_tests;
+mod toil;
 mod workspace;
 use caller::{Caller, Scope};
 use workspace::{Refusal, Workspace};
@@ -425,6 +426,11 @@ impl Server {
                 home::TOOLS
                     .iter()
                     .filter(move |_| self.workspace.as_ref().is_some_and(|w| w.home().is_some())),
+            )
+            .chain(
+                toil::TOOLS
+                    .iter()
+                    .filter(move |t| t.hints.read_only || writes),
             )
     }
 

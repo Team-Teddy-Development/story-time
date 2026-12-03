@@ -12,7 +12,7 @@ const TRACKERS: [&str; 6] = ["files", "github", "ado", "gitea", "jira", "linear"
 const PUSHABLE: [&str; 3] = ["github", "ado", "gitea"];
 const SYNC_MODES: [&str; 3] = ["off", "ask", "auto"];
 const ADO_PROCESSES: [&str; 3] = ["agile", "scrum", "basic"];
-const KNOWN_KEYS: [&str; 15] = [
+const KNOWN_KEYS: [&str; 16] = [
     "$schema",
     "tracker",
     "sync",
@@ -28,6 +28,7 @@ const KNOWN_KEYS: [&str; 15] = [
     "definitionOfDone",
     "definitionOfReady",
     "jev",
+    "toil",
 ];
 
 /// The settings file a command reads, before any command-specific validation.
@@ -264,6 +265,9 @@ pub fn parse(raw: &Value) -> Result<Value, String> {
         if truthy(object.get(key)) {
             config.insert(key.into(), spread(&object[key]));
         }
+    }
+    if let Some(toil) = present(object.get("toil")) {
+        config.insert("toil".into(), crate::toil::settings::validate(toil)?);
     }
     if truthy(object.get("jev")) {
         config.insert("jev".into(), jev(&object["jev"])?);
