@@ -25,7 +25,7 @@ pub(crate) enum Severity {
     Warning,
 }
 impl Severity {
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Severity::Error => "error",
             Severity::Warning => "warning",
@@ -730,6 +730,11 @@ fn spike_unblocks(s: &Js, ctx: &Context) -> Found {
     let Some(stories) = ctx.stories.filter(|_| is_spike(s) && !closed) else {
         return none();
     };
+    // ST-237: a spike filed for a toil row unblocks that row's decision; the accept gate makes
+    // it name the removing story or a recorded no.
+    if matches!(s.get("toil"), Js::Str(task) if !task.is_empty()) {
+        return none();
+    }
     let id = s.get("id");
     for x in stories {
         let listed = match x.get("depends_on") {
@@ -853,15 +858,29 @@ pub fn run(args: &[String]) -> Result<(String, u8), Failure> {
     for story in &targets {
         results.push((story, lint_story(story, &ctx)?));
     }
-    let code = u8::from(results.iter().any(|(_, f)| !ready(f)));
+    // ST-237: the toil ledger is linted with the whole backlog, not with named stories.
+    let toil = if flags.positional.is_empty() {
+        crate::toil::project::lint_findings(&loaded.root, &settings, &all)?
+    } else {
+        None
+    };
+    let toil_failed = toil
+        .as_ref()
+        .is_some_and(|f| f.iter().any(|f| f.severity == Severity::Error));
+    let code = u8::from(results.iter().any(|(_, f)| !ready(f)) || toil_failed);
     let output = if flags.has("json") {
-        Js::Arr(results.iter().map(|(s, f)| json(s, f)).collect()).json()
-    } else if results.is_empty() {
+        let mut entries: Vec<Js> = results.iter().map(|(s, f)| json(s, f)).collect();
+        if let Some(findings) = &toil {
+            entries.push(toil_json(findings));
+        }
+        Js::Arr(entries).json()
+    } else if results.is_empty() && toil.is_none() {
         "No stories.".into()
     } else {
         results
             .iter()
             .map(|(s, f)| human(s, f))
+            .chain(toil.as_deref().map(toil_human))
             .collect::<Vec<_>>()
             .join("\n\n")
     };
@@ -886,6 +905,50 @@ fn json(story: &Js, findings: &[Finding]) -> Js {
         ("ready".into(), Js::Bool(ready(findings))),
         ("title".into(), story.get("title").clone()),
     ])
+}
+
+/// The toil entry of `story lint --json`, shaped like a story's entry with id `toil`.
+fn toil_json(findings: &[crate::toil::rules::ToilFinding]) -> Js {
+    let items = findings
+        .iter()
+        .map(|f| {
+            Js::Obj(vec![
+                ("rule".into(), Js::Str(f.rule.into())),
+                ("invest".into(), Js::Str("toil".into())),
+                ("severity".into(), Js::Str(f.severity.name().into())),
+                ("message".into(), Js::Str(f.message.clone())),
+                (
+                    "task".into(),
+                    f.task.clone().map_or(Js::Undefined, Js::Str),
+                ),
+            ])
+        })
+        .collect();
+    let ready = !findings.iter().any(|f| f.severity == Severity::Error);
+    Js::Obj(vec![
+        ("id".into(), Js::Str("toil".into())),
+        ("findings".into(), Js::Arr(items)),
+        ("ready".into(), Js::Bool(ready)),
+        ("title".into(), Js::Str("Toil ledger".into())),
+    ])
+}
+
+fn toil_human(findings: &[crate::toil::rules::ToilFinding]) -> String {
+    let errors = findings
+        .iter()
+        .filter(|f| f.severity == Severity::Error)
+        .count();
+    let verdict = if errors == 0 { "OK" } else { "NOT OK" };
+    let head = format!(
+        "toil  Toil ledger  {verdict} ({errors} errors, {} warnings)",
+        findings.len() - errors
+    );
+    std::iter::once(head)
+        .chain(findings.iter().map(|f| {
+            format!("  {:<7} [toil] {:<25} {}", f.severity.name(), f.rule, f.message)
+        }))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// `formatLint`.
@@ -944,5 +1007,16 @@ mod criteria_tests {
             Some("  - [x] Given one\n  - [x] Given two")
         );
         assert_eq!(tick_criteria("- [ ] Given one\n- no box"), None);
+    }
+
+    #[test]
+    fn a_spike_filed_for_a_toil_row_unblocks_that_row() {
+        let spike = crate::lenient_story::parse(
+            "---\nid: ST-009\ntitle: Spike\nstatus: draft\ntype: spike\ntoil: renumber-ids\n---\n",
+        )
+        .unwrap();
+        let stories = [spike.clone()];
+        let ctx = Context { stories: Some(&stories), ..Context::default() };
+        assert_eq!(spike_unblocks(&spike, &ctx), Ok(Vec::new()));
     }
 }
