@@ -6,6 +6,7 @@
 
 use crate::{
     config::{self, Flags},
+    criterion_level,
     lenient_story::{lines, trim, Js},
     list,
     org_index::{prefix_of, OrgIndex, Resolved},
@@ -24,7 +25,7 @@ pub(crate) enum Severity {
     Warning,
 }
 impl Severity {
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Severity::Error => "error",
             Severity::Warning => "warning",
@@ -52,6 +53,9 @@ pub(crate) struct Context<'a> {
     pub(crate) declared: Option<&'a [String]>,
     /// `team.refinedStaleDays`; `None` means [`refined::STALE_DAYS`].
     pub(crate) refined_stale_days: Option<u64>,
+    /// Story ids on other branches, such as an open `story-time/<id>` proposal (ST-207). A link
+    /// to one of them is a warning, not an error, until it merges.
+    pub(crate) unmerged: Option<&'a [String]>,
 }
 
 type Found = Result<Vec<(Severity, String)>, String>;
@@ -212,7 +216,7 @@ fn finite(v: &Js) -> Option<f64> {
     }
 }
 
-fn is_spike(s: &Js) -> bool {
+pub(crate) fn is_spike(s: &Js) -> bool {
     is_str(s.get("type"), "spike")
 }
 
@@ -245,20 +249,39 @@ pub(crate) fn criteria(s: &Js) -> Vec<(Option<bool>, String)> {
         },
         v => v.string(),
     };
-    lines(&raw)
+    let items: Vec<&str> = lines(&raw)
         .into_iter()
+        .filter(|line| LIST_ITEM.is_match(line))
+        .collect();
+    let base = criterion_level::base(items.iter().copied());
+    items
+        .into_iter()
+        .filter(|line| criterion_level::indent(line) == base)
         .filter_map(|line| LIST_ITEM.captures(line))
         .map(|m| (m.get(1).map(|b| b.as_str() != " "), trim(&m[2]).to_owned()))
         .collect()
 }
 
+/// A line without its line ending.
+fn bare(line: &str) -> &str {
+    line.strip_suffix('\n')
+        .map_or(line, |s| s.strip_suffix('\r').unwrap_or(s))
+}
+
 pub(crate) fn tick_criteria(raw: &str) -> Option<String> {
     let mut ticked = raw.to_owned();
     let mut offset = 0;
+    let base = criterion_level::base(
+        raw.split_inclusive('\n')
+            .map(bare)
+            .filter(|line| LIST_ITEM.is_match(line)),
+    );
     for line in raw.split_inclusive('\n') {
-        let text = line
-            .strip_suffix('\n')
-            .map_or(line, |s| s.strip_suffix('\r').unwrap_or(s));
+        let text = bare(line);
+        if criterion_level::indent(text) != base {
+            offset += line.len();
+            continue;
+        }
         if let Some(matched) = LIST_ITEM.captures(text) {
             let checkbox = matched.get(1)?;
             if checkbox.as_str() == " " {
@@ -456,6 +479,15 @@ fn absent(
     blocks: bool,
 ) -> Option<(Severity, String)> {
     let missing = || {
+        if ctx
+            .unmerged
+            .is_some_and(|ids| ids.iter().any(|known| known == id))
+        {
+            return Some((
+                Severity::Warning,
+                format!("{verb} {id}, which exists only on an unmerged branch. Not independent until it merges."),
+            ));
+        }
         Some((
             Severity::Error,
             format!("{verb} {id}, which does not exist."),
@@ -522,6 +554,32 @@ fn independent_deps(s: &Js, ctx: &Context) -> Found {
             .filter_map(|id| absent(id, s, stories, ctx, "Relates to", false)),
     );
     Ok(found)
+}
+
+/// The ids a story links (depends_on, relates_to) and the ids its text names outside the
+/// changelog (ST-226: what a lint of it can need from other repositories).
+pub(crate) fn named_ids(s: &Js) -> (Vec<&str>, Vec<&str>) {
+    let mut mentioned = Vec::new();
+    for (name, content) in s.get("sections").props() {
+        let Js::Str(text) = content else { continue };
+        if name == "Changelog" {
+            continue;
+        }
+        for found in STORY_ID.find_iter(text) {
+            if !mentioned.contains(&found.as_str()) {
+                mentioned.push(found.as_str());
+            }
+        }
+    }
+    (links(s), mentioned)
+}
+
+/// The story ids that `text` names, in order.
+pub(crate) fn ids_in(text: &str) -> Vec<&str> {
+    STORY_ID
+        .find_iter(text)
+        .map(|found| found.as_str())
+        .collect()
 }
 
 /// Every id the story links, once each, in `depends_on` then `relates_to` order.
@@ -672,6 +730,11 @@ fn spike_unblocks(s: &Js, ctx: &Context) -> Found {
     let Some(stories) = ctx.stories.filter(|_| is_spike(s) && !closed) else {
         return none();
     };
+    // ST-242: a spike filed for a toil row unblocks that row's decision; the accept gate makes
+    // it name the removing story or a recorded no.
+    if matches!(s.get("toil"), Js::Str(task) if !task.is_empty()) {
+        return none();
+    }
     let id = s.get("id");
     for x in stories {
         let listed = match x.get("depends_on") {
@@ -782,26 +845,42 @@ pub fn run(args: &[String]) -> Result<(String, u8), Failure> {
     } else {
         show::require_all(&dir, &flags.positional)?
     };
+    let unmerged = crate::next_id::reserved_ids(&dir).unwrap_or_default();
     let ctx = Context {
         stories: Some(&all),
         root: Some(&loaded.root),
         org: None,
         declared: None,
         refined_stale_days: refined_stale_days(&settings),
+        unmerged: Some(&unmerged),
     };
     let mut results = Vec::new();
     for story in &targets {
         results.push((story, lint_story(story, &ctx)?));
     }
-    let code = u8::from(results.iter().any(|(_, f)| !ready(f)));
+    // ST-242: the toil ledger is linted with the whole backlog, not with named stories.
+    let toil = if flags.positional.is_empty() {
+        crate::toil::project::lint_findings(&loaded.root, &settings, &all)?
+    } else {
+        None
+    };
+    let toil_failed = toil
+        .as_ref()
+        .is_some_and(|f| f.iter().any(|f| f.severity == Severity::Error));
+    let code = u8::from(results.iter().any(|(_, f)| !ready(f)) || toil_failed);
     let output = if flags.has("json") {
-        Js::Arr(results.iter().map(|(s, f)| json(s, f)).collect()).json()
-    } else if results.is_empty() {
+        let mut entries: Vec<Js> = results.iter().map(|(s, f)| json(s, f)).collect();
+        if let Some(findings) = &toil {
+            entries.push(toil_json(findings));
+        }
+        Js::Arr(entries).json()
+    } else if results.is_empty() && toil.is_none() {
         "No stories.".into()
     } else {
         results
             .iter()
             .map(|(s, f)| human(s, f))
+            .chain(toil.as_deref().map(toil_human))
             .collect::<Vec<_>>()
             .join("\n\n")
     };
@@ -826,6 +905,52 @@ fn json(story: &Js, findings: &[Finding]) -> Js {
         ("ready".into(), Js::Bool(ready(findings))),
         ("title".into(), story.get("title").clone()),
     ])
+}
+
+/// The toil entry of `story lint --json`, shaped like a story's entry with id `toil`.
+fn toil_json(findings: &[crate::toil::rules::ToilFinding]) -> Js {
+    let items = findings
+        .iter()
+        .map(|f| {
+            Js::Obj(vec![
+                ("rule".into(), Js::Str(f.rule.into())),
+                ("invest".into(), Js::Str("toil".into())),
+                ("severity".into(), Js::Str(f.severity.name().into())),
+                ("message".into(), Js::Str(f.message.clone())),
+                ("task".into(), f.task.clone().map_or(Js::Undefined, Js::Str)),
+            ])
+        })
+        .collect();
+    let ready = !findings.iter().any(|f| f.severity == Severity::Error);
+    Js::Obj(vec![
+        ("id".into(), Js::Str("toil".into())),
+        ("findings".into(), Js::Arr(items)),
+        ("ready".into(), Js::Bool(ready)),
+        ("title".into(), Js::Str("Toil ledger".into())),
+    ])
+}
+
+fn toil_human(findings: &[crate::toil::rules::ToilFinding]) -> String {
+    let errors = findings
+        .iter()
+        .filter(|f| f.severity == Severity::Error)
+        .count();
+    let verdict = if errors == 0 { "OK" } else { "NOT OK" };
+    let head = format!(
+        "toil  Toil ledger  {verdict} ({errors} errors, {} warnings)",
+        findings.len() - errors
+    );
+    std::iter::once(head)
+        .chain(findings.iter().map(|f| {
+            format!(
+                "  {:<7} [toil] {:<25} {}",
+                f.severity.name(),
+                f.rule,
+                f.message
+            )
+        }))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// `formatLint`.
@@ -864,4 +989,39 @@ pub(crate) fn refined_stale_days(settings: &serde_json::Value) -> Option<u64> {
     settings["team"]["refinedStaleDays"]
         .as_f64()
         .map(|n| n as u64)
+}
+
+#[cfg(test)]
+mod criteria_tests {
+    use super::*;
+
+    #[test]
+    fn an_indented_note_belongs_to_the_criterion_above_it() {
+        let raw = "- [ ] Given one\n  - Note: about one\n- [x] Given two\n";
+        let ticked = tick_criteria(raw).expect("every criterion has a checkbox");
+        assert_eq!(
+            ticked,
+            "- [x] Given one\n  - Note: about one\n- [x] Given two\n"
+        );
+        let indented = "  - [ ] Given one\n  - [ ] Given two";
+        assert_eq!(
+            tick_criteria(indented).as_deref(),
+            Some("  - [x] Given one\n  - [x] Given two")
+        );
+        assert_eq!(tick_criteria("- [ ] Given one\n- no box"), None);
+    }
+
+    #[test]
+    fn a_spike_filed_for_a_toil_row_unblocks_that_row() {
+        let spike = crate::lenient_story::parse(
+            "---\nid: ST-009\ntitle: Spike\nstatus: draft\ntype: spike\ntoil: renumber-ids\n---\n",
+        )
+        .unwrap();
+        let stories = [spike.clone()];
+        let ctx = Context {
+            stories: Some(&stories),
+            ..Context::default()
+        };
+        assert_eq!(spike_unblocks(&spike, &ctx), Ok(Vec::new()));
+    }
 }

@@ -257,7 +257,7 @@ fn dry_run_needs_no_token_network_or_writes_even_when_sync_off() {
 fn private_lan_dry_runs_need_no_token_and_preserve_settings_and_story() {
     let mut outcomes = Vec::new();
     for base in [
-        "http://192.168.1.56:30003",
+        "http://192.168.0.10:30003",
         "http://[fd12:3456:789a::56]:30003/prefix",
     ] {
         let root = project(base);

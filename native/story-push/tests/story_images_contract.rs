@@ -219,9 +219,11 @@ fn structured(result: &Value) -> &Value {
     &result["structuredContent"]
 }
 
-fn tool_error(result: &Value) -> &Value {
+fn tool_error(result: &Value) -> Value {
     assert_eq!(result["isError"], true, "{result}");
-    &result["structuredContent"]["error"]
+    // ST-236: a refusal carries no structuredContent; its text holds the error.
+    assert!(result.get("structuredContent").is_none(), "{result}");
+    common::body(result)["error"].clone()
 }
 
 // AC1
@@ -553,3 +555,5 @@ fn story_set_image_refuses_and_changes_nothing() {
         assert_eq!(fixture.snapshot(), before, "{extra:?} changed the project");
     }
 }
+
+mod common;

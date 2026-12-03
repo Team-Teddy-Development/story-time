@@ -217,8 +217,13 @@ impl Fixture {
             .arg("mcp")
             .args(["--http", "127.0.0.1:0", "--registry"])
             .arg(registry)
+            // Each server has its own data directory: two servers that share one race on the
+            // first clone of a repository, which production (one replica) never does.
             .arg("--data")
-            .arg(self.base.join("data"))
+            .arg(
+                self.base
+                    .join(format!("data-{}", NEXT.fetch_add(1, Ordering::Relaxed))),
+            )
             .arg("--clients")
             .arg(self.base.join("clients.toml"))
             .env_clear()
@@ -289,8 +294,7 @@ impl Server {
     }
 
     fn call(&self, name: &str, arguments: Value) -> Value {
-        self.rpc("tools/call", json!({"name": name, "arguments": arguments}))["structuredContent"]
-            .clone()
+        common::body(&self.rpc("tools/call", json!({"name": name, "arguments": arguments}))).clone()
     }
 
     fn with_token(mut self, token: &'static str) -> Self {
@@ -665,3 +669,5 @@ fn a_client_without_the_home_org_is_refused_every_home_tool() {
         .collect();
     assert_eq!(keys, ["home", "core", "web", "gone", "old"]);
 }
+
+mod common;

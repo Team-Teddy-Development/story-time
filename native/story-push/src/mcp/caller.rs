@@ -236,22 +236,22 @@ mod tests {
     #[test]
     fn orgs_limit_the_repositories_of_a_caller() {
         let limited = Clients::parse(&file(
-            "scopes = [\"read\"]\norgs = [\"varsity\", \"teddy\"]\n",
+            "scopes = [\"read\"]\norgs = [\"example\", \"teddy\"]\n",
         ))
         .unwrap();
         let caller = limited.find("token-a", Carrier::Header).unwrap();
-        assert!(caller.uses("varsity") && caller.uses("teddy"));
+        assert!(caller.uses("example") && caller.uses("teddy"));
         assert!(!caller.uses("other") && !caller.uses(""));
-        assert_eq!(limited.unknown_org(&["varsity", "teddy"]), None);
-        assert_eq!(limited.unknown_org(&["varsity"]), Some(("a", "teddy")));
-        assert_eq!(limited.unknown_org(&[]), Some(("a", "varsity")));
+        assert_eq!(limited.unknown_org(&["example", "teddy"]), None);
+        assert_eq!(limited.unknown_org(&["example"]), Some(("a", "teddy")));
+        assert_eq!(limited.unknown_org(&[]), Some(("a", "example")));
 
         let open = Clients::parse(&file("scopes = [\"read\"]\n")).unwrap();
         assert!(open.find("token-a", Carrier::Header).unwrap().uses("other"));
         assert_eq!(open.unknown_org(&[]), None);
         assert!(Caller::local().uses("other"));
 
-        let error = Clients::parse(&file("scopes = [\"read\"]\norgs = \"varsity\"\n")).err();
+        let error = Clients::parse(&file("scopes = [\"read\"]\norgs = \"example\"\n")).err();
         assert_eq!(error.as_deref(), Some("client 1: orgs must be an array"));
     }
 

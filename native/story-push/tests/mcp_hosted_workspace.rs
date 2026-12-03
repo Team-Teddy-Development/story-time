@@ -307,12 +307,12 @@ impl Http {
         self.call_as(READER, name, arguments)
     }
     fn call_as(&self, token: &str, name: &str, arguments: Value) -> Value {
-        self.rpc(
+        common::body(&self.rpc(
             token,
             "tools/call",
             json!({"name": name, "arguments": arguments}),
-        )["structuredContent"]
-            .clone()
+        ))
+        .clone()
     }
     /// The structured content of a tool call that must succeed.
     fn ok(&self, name: &str, arguments: Value) -> Value {
@@ -328,6 +328,19 @@ impl Http {
     }
     fn stderr(&self) -> String {
         self.log.lock().unwrap().join("\n")
+    }
+    /// The stderr read so far, once a line holds `needle` or after 10 seconds. A thread reads
+    /// stderr into `log` while the test runs, so the audit line of a call that just returned
+    /// can still be on its way.
+    fn stderr_with(&self, needle: &str) -> String {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let text = self.stderr();
+            if text.contains(needle) || std::time::Instant::now() >= deadline {
+                return text;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
     }
 }
 impl Drop for Http {
@@ -567,10 +580,81 @@ fn a_repository_that_cannot_be_reached_is_unavailable_and_the_rest_keep_working(
     assert_eq!(probe("http://127.0.0.1:1/readyz".into()), Some(1));
     assert_eq!(probe("file:///etc/hostname".into()), Some(2));
 
-    // A lint that needs every repository says which one it could not read.
-    let lint = server.call("story_lint", json!({"repository": "web"}));
-    assert_eq!(lint["error"]["code"], "repository_unavailable", "{lint}");
-    assert_eq!(lint["error"]["details"]["repository"], "gone");
+    // ST-226 (#374): no web story names a story of `gone`, so a lint of web does not need it.
+    let lint = server.ok("story_lint", json!({"repository": "web"}));
+    let ids: Vec<&Value> = lint["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| &r["id"])
+        .collect();
+    assert_eq!(ids, [&json!("VE-046"), &json!("XX-001")], "{lint}");
+}
+
+/// ST-226 (#374): an unavailable repository blocks only what needs it. A story that links or
+/// names a story of it, or links an id that no available repository can account for, still
+/// fails with the error of that repository; it is never read as empty.
+#[test]
+fn only_a_story_that_needs_an_unavailable_repository_fails_with_its_error() {
+    let fixture = Fixture::new();
+    for (id, links, text) in [
+        ("VE-050", "depends_on: [GX-001]\n", ""),
+        ("VE-051", "relates_to: [GX-002]\n", ""),
+        (
+            "VE-052",
+            "depends_on: []\n",
+            "\n## Notes\nWaits on GX-003 in the gone repository.\n",
+        ),
+        ("VE-053", "depends_on: [ZZ-001]\n", ""),
+        (
+            "VE-054",
+            "depends_on: [VC-109]\n",
+            "\n## Notes\nSee HTTP-2 for the protocol.\n",
+        ),
+    ] {
+        fixture.write(
+            "web",
+            &format!("backlog/{id}.md"),
+            &(story(id, "Linked page", links) + text),
+        );
+    }
+    fixture.commit("web", "links");
+    let gone = format!(
+        "\n[[repo]]\nkey = \"gone\"\nclone = \"file://{}/up/gone\"\nforge = \"github\"\nprefixes = [\"GX\"]\n",
+        fixture.base.display()
+    );
+    let server = fixture.serve(&fixture.registry(&gone), &[]);
+    let lint = |id: &str| server.call("story_lint", json!({"repository": "web", "ids": [id]}));
+
+    for id in ["VE-050", "VE-051", "VE-052", "VE-053"] {
+        let result = lint(id);
+        assert_eq!(
+            result["error"]["code"], "repository_unavailable",
+            "{id}: {result}"
+        );
+        assert_eq!(
+            result["error"]["details"]["repository"], "gone",
+            "{id}: {result}"
+        );
+        assert_eq!(result["error"]["retryable"], true, "{id}");
+    }
+    for id in ["VE-046", "VE-054"] {
+        let result = lint(id);
+        assert!(result.get("error").is_none(), "{id}: {result}");
+        assert_eq!(result["results"][0]["id"], id, "{result}");
+    }
+    // The same story, with `gone` not registered at all, gets the same findings. The servers
+    // share the fixture's data directory, so the first stops before the second starts.
+    let with_gone = lint("VE-054")["results"].clone();
+    drop(server);
+    let without = fixture.serve(&fixture.registry(""), &[]);
+    assert_eq!(
+        without.ok(
+            "story_lint",
+            json!({"repository": "web", "ids": ["VE-054"]})
+        )["results"],
+        with_gone
+    );
 }
 
 /// ST-147: a `git` that fails the first `fails` fetches as a resolver failure does, and counts
@@ -749,7 +833,7 @@ fn a_registry_with_an_unknown_forge_plain_http_or_a_repeated_prefix_is_refused_a
     );
 
     let plain_http = fixture.registry(
-        "\n[[repo]]\nkey = \"ops\"\nclone = \"http://192.168.1.56:30003/t/ops.git\"\nforge = \"gitea\"\nprefixes = [\"OP\"]\n",
+        "\n[[repo]]\nkey = \"ops\"\nclone = \"http://192.168.0.10:30003/t/ops.git\"\nforge = \"gitea\"\nprefixes = [\"OP\"]\n",
     );
     let (code, stderr) = fixture.refused(&args(&plain_http));
     assert_eq!(code, Some(2), "{stderr}");
@@ -991,7 +1075,7 @@ fn a_client_limited_to_an_org_uses_no_repository_of_another_org() {
         let refused = server.call_as(SCOPED, tool, arguments);
         assert_eq!(refused["error"], unknown["error"], "{tool}: {refused}");
     }
-    let audit = server.stderr();
+    let audit = server.stderr_with("\"tool\":\"story_list\"");
     let line = audit
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
@@ -2538,3 +2622,98 @@ fn a_refused_gitea_token_gives_forge_unavailable_and_no_output_shows_the_token()
         );
     }
 }
+
+/// What a schema-validating MCP client does with an unknown field: refuse it only where the
+/// schema it loaded says `additionalProperties: false` (JSON Schema leaves extras allowed
+/// otherwise). Returns the pointer of the first refused field.
+fn refused_extra(schema: &Value, value: &Value, at: &str) -> Option<String> {
+    match value {
+        Value::Object(fields) => fields.iter().find_map(|(key, item)| {
+            let pointer = format!("{at}/{key}");
+            match schema["properties"].get(key) {
+                Some(sub) => refused_extra(sub, item, &pointer),
+                None if schema["additionalProperties"] == Value::Bool(false) => Some(pointer),
+                None => None,
+            }
+        }),
+        Value::Array(items) => items
+            .iter()
+            .enumerate()
+            .find_map(|(i, item)| refused_extra(&schema["items"], item, &format!("{at}/{i}"))),
+        _ => None,
+    }
+}
+
+/// ST-148: a session that loaded the `story_repos` schema before a deploy added a field keeps
+/// accepting the newer entries. The old schema is today's minus `org` (added by ST-141).
+#[test]
+fn a_story_repos_schema_from_before_a_new_field_accepts_entries_that_carry_it() {
+    let fixture = Fixture::new();
+    let server = fixture.serve(&fixture.registry(""), &[]);
+    let mut old = server
+        .tools(READER)
+        .into_iter()
+        .find(|tool| tool["name"] == "story_repos")
+        .expect("story_repos is listed")["outputSchema"]
+        .clone();
+    let entry = &mut old["properties"]["repositories"]["items"];
+    entry["properties"].as_object_mut().unwrap().remove("org");
+    entry["required"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|name| name != "org");
+
+    let repos = server.ok("story_repos", json!({}));
+    assert!(
+        repos["repositories"][0].get("org").is_some(),
+        "the newer server sends org: {repos}"
+    );
+    assert_eq!(refused_extra(&old, &repos, ""), None, "{old:#}");
+}
+
+/// ST-234: a call that names a story id and no repository goes to the repository that declares
+/// the id's prefix and holds the story, so that a client need not guess the repository.
+/// `core` (org fixture) and `teddy` (org teddy) both declare VC; both hold VC-109; only `teddy`
+/// holds VC-300. `web` alone declares VE. No repository declares XX.
+#[test]
+fn a_story_id_without_a_repository_goes_to_the_repository_that_declares_and_holds_it() {
+    let fixture = Fixture::new();
+    let registry = fixture.registry_of_two_orgs();
+    fixture.limit_a_client("[\"fixture\"]");
+    let server = fixture.serve(&registry, &[]);
+
+    // One repository declares the prefix.
+    let web = server.ok("story_show", json!({"id": "VE-046"}));
+    assert_eq!(web["repository"], "web");
+    assert_eq!(title(&web), "Roster page");
+
+    // Two declare it, and one holds the story.
+    let teddy = server.ok("story_show", json!({"id": "VC-300"}));
+    assert_eq!(teddy["repository"], "teddy");
+    assert_eq!(title(&teddy), "Teddy page");
+
+    // Two declare it and both hold it: the client must choose, and is told the choices.
+    let both = server.call("story_show", json!({"id": "VC-109"}));
+    assert_eq!(both["error"]["code"], "repository_ambiguous", "{both}");
+    assert_eq!(
+        both["error"]["details"]["repositories"],
+        json!(["core", "teddy"])
+    );
+
+    // A client limited to an org sees only its own org's repository, and never learns that
+    // another org holds the story.
+    let scoped = server.call_as(SCOPED, "story_show", json!({"id": "VC-109"}));
+    assert_eq!(scoped["repository"], "core", "{scoped}");
+    let hidden = server.call_as(SCOPED, "story_show", json!({"id": "VC-300"}));
+    assert_eq!(hidden["error"]["code"], "story_not_found", "{hidden}");
+
+    // No repository declares the prefix: the old refusal stands.
+    let stray = server.call("story_show", json!({"id": "XX-001"}));
+    assert_eq!(stray["error"]["code"], "repository_not_allowed", "{stray}");
+
+    // A named repository is used as named.
+    let named = server.ok("story_show", json!({"repository": "core", "id": "VC-109"}));
+    assert_eq!(title(&named), "Roster API");
+}
+
+mod common;

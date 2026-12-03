@@ -255,9 +255,11 @@ fn structured(result: &Value) -> &Value {
     &result["structuredContent"]
 }
 
-fn tool_error(result: &Value) -> &Value {
+fn tool_error(result: &Value) -> Value {
     assert_eq!(result["isError"], true, "{result}");
-    &result["structuredContent"]["error"]
+    // ST-236: a refusal carries no structuredContent; its text holds the error.
+    assert!(result.get("structuredContent").is_none(), "{result}");
+    common::body(result)["error"].clone()
 }
 
 /// JSON Schema 2020-12, limited to the keywords the server's output schemas use.
@@ -359,7 +361,10 @@ fn read_tools_match_their_output_schemas_and_agree_with_the_cli() {
             "story_taxonomy_propose",
             "story_velocity",
             "story_burndown",
-            "story_forecast"
+            "story_forecast",
+            "story_pr_plan",
+            "story_toil_list",
+            "story_toil_show"
         ]
     );
 
@@ -575,7 +580,11 @@ fn modern_and_legacy_clients_both_work_and_version_faults_use_their_codes() {
     );
     assert_eq!(
         discover["result"]["capabilities"],
-        json!({"tools": {"listChanged": false}})
+        json!({
+            "tools": {"listChanged": false},
+            "resources": {"listChanged": false},
+            "extensions": {"io.modelcontextprotocol/ui": {}}
+        })
     );
     assert_eq!(
         discover["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
@@ -583,7 +592,7 @@ fn modern_and_legacy_clients_both_work_and_version_faults_use_their_codes() {
     );
     let tools = modern.modern("tools/list", json!({}));
     assert_eq!(tools["result"]["resultType"], "complete");
-    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 8);
+    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 11);
     assert!(tools["result"].get("nextCursor").is_none());
     for tool in tools["result"]["tools"].as_array().unwrap() {
         assert_eq!(
@@ -621,7 +630,7 @@ fn modern_and_legacy_clients_both_work_and_version_faults_use_their_codes() {
         json!({"name": "story_update", "arguments": {}}),
     );
     assert_eq!(missing["error"]["code"], -32602);
-    let method = modern.modern("resources/list", json!({}));
+    let method = modern.modern("resources/subscribe", json!({}));
     assert_eq!(method["error"]["code"], -32601);
     let ping = modern.modern("ping", json!({}));
     assert_eq!(ping["result"]["resultType"], "complete");
@@ -635,12 +644,16 @@ fn modern_and_legacy_clients_both_work_and_version_faults_use_their_codes() {
     assert_eq!(init["result"]["protocolVersion"], LEGACY);
     assert_eq!(
         init["result"]["capabilities"],
-        json!({"tools": {"listChanged": false}})
+        json!({
+            "tools": {"listChanged": false},
+            "resources": {"listChanged": false},
+            "extensions": {"io.modelcontextprotocol/ui": {}}
+        })
     );
     assert_eq!(init["result"]["serverInfo"]["name"], "story-time");
     legacy.notify(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
     let tools = legacy.send(&request("tools/list", json!({})));
-    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 8);
+    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 11);
     assert!(tools["result"].get("resultType").is_none());
     let called = legacy.send(&request(
         "tools/call",
@@ -996,7 +1009,7 @@ fn story_lint_reads_an_outside_machine_the_same_whether_it_exists() {
     server.finish();
 }
 
-const READ_TOOLS: [&str; 8] = [
+const READ_TOOLS: [&str; 11] = [
     "story_config",
     "story_list",
     "story_show",
@@ -1005,6 +1018,9 @@ const READ_TOOLS: [&str; 8] = [
     "story_velocity",
     "story_burndown",
     "story_forecast",
+    "story_pr_plan",
+    "story_toil_list",
+    "story_toil_show",
 ];
 
 fn tool_names(server: &mut Server) -> Vec<String> {
@@ -1066,16 +1082,19 @@ fn without_write_no_write_tool_is_listed_and_a_write_call_is_an_unknown_tool() {
     assert_eq!(
         names,
         [
-            READ_TOOLS.as_slice(),
+            &READ_TOOLS[..9],
             &[
                 "story_update",
                 "story_accept",
                 "story_note",
+                "story_edit_criteria",
                 "story_create",
                 "story_mark_blocked",
                 "story_propose_unblocks",
                 "story_clear_blocked",
-            ]
+            ],
+            &READ_TOOLS[9..],
+            &["story_toil_record", "story_toil_set"],
         ]
         .concat()
     );
@@ -1087,10 +1106,12 @@ fn without_write_no_write_tool_is_listed_and_a_write_call_is_an_unknown_tool() {
     let update = tools.iter().find(|t| t["name"] == "story_update").unwrap();
     assert_eq!(update["annotations"]["destructiveHint"], true);
     assert_eq!(update["annotations"]["idempotentHint"], true);
+    // ST-208: `set`, `sections`, or both; update_in refuses a call with neither.
     assert_eq!(
         update["inputSchema"]["required"],
-        json!(["id", "expected_sha256", "set"])
+        json!(["id", "expected_sha256"])
     );
+    assert!(update["inputSchema"]["properties"]["sections"].is_object());
     let note = tools.iter().find(|t| t["name"] == "story_note").unwrap();
     assert_eq!(note["annotations"]["idempotentHint"], false);
     let create = tools.iter().find(|t| t["name"] == "story_create").unwrap();
@@ -1384,6 +1405,140 @@ fn story_accept_records_evidence_and_preserves_criterion_wording() {
     assert_eq!(throughput["stories"], json!(["ST-009"]), "{metrics}");
     let gaps = throughput["unknown"].as_array().unwrap();
     assert!(gaps.iter().all(|g| g["id"] != "ST-009"), "{metrics}");
+}
+
+#[test]
+fn story_accept_reads_an_indented_note_as_part_of_the_criterion_above_it() {
+    let fixture = Fixture::new().with_stories(1);
+    let criteria = "- [ ] Given one, when run, then it passes\n  - Note: the run uses the fixture.\n- [ ] Given two, when run, then it passes";
+    fixture.write(
+        "backlog/ST-009.md",
+        &format!(
+            "{}\n## Changelog\n- 2026-11-14 set status=in-progress\n",
+            accepting("story", criteria, None)
+        ),
+    );
+    let lint = fixture.cli(&["lint", "ST-009", "--json"]);
+    assert!(
+        !lint.to_string().contains("checkbox"),
+        "the note is not a criterion without a checkbox: {lint}"
+    );
+    let before = sha256(&fixture, "ST-009");
+    let mut server = fixture.writer();
+    let result = server.tool(
+        "story_accept",
+        json!({"id": "ST-009", "expected_sha256": before, "evidence": [
+            {"criterion": 1, "evidence": "First integration test passed."},
+            {"criterion": 2, "evidence": "Second integration test passed."}
+        ]}),
+    );
+    let content = structured(&result);
+    assert_eq!(content["story"]["status"], "done", "{result}");
+    let saved = fixture.read("backlog/ST-009.md");
+    assert!(
+        saved.contains("- [x] Given one, when run, then it passes\n  - Note: the run uses the fixture.\n- [x] Given two"),
+        "{saved}"
+    );
+    server.finish();
+}
+
+/// ST-208: story_update replaces named sections under the expected sha256, and names them in
+/// one changelog line. Changelog and Evidence are never writable.
+#[test]
+fn story_update_replaces_named_sections_and_names_them_in_the_changelog() {
+    let fixture = Fixture::new().with_stories(1);
+    fixture.write(
+        "backlog/ST-009.md",
+        &format!(
+            "{}\n## Notes\nOld note.\n\n## Changelog\n- 2026-11-14 created\n",
+            accepting("story", "- [ ] Given one, when run, then it passes", None)
+                .replace("status: in-progress", "status: refined")
+        ),
+    );
+    let before = sha256(&fixture, "ST-009");
+    let mut server = fixture.writer();
+    let schemas = output_schemas(&mut server);
+    let criteria =
+        "- [ ] Given two, when run, then it passes\n- [ ] Given three, when run, then it passes";
+    let result = server.tool(
+        "story_update",
+        json!({"id": "ST-009", "expected_sha256": before, "sections": {
+            "Acceptance Criteria": criteria,
+            "Notes": "New note.",
+        }}),
+    );
+    let content = structured(&result).clone();
+    conforms(&schemas["story_update"], &content, "story_update").unwrap();
+    assert_eq!(content["status"], "updated", "{result}");
+    assert_eq!(
+        content["audit"]["fields"],
+        json!(["Acceptance Criteria", "Notes"])
+    );
+    assert_eq!(
+        content["audit"]["changelog"],
+        "edited sections Acceptance Criteria, Notes"
+    );
+    let shown = structured(&server.tool("story_show", json!({"id": "ST-009"}))).clone();
+    let body = |heading: &str| {
+        shown["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["heading"] == heading)
+            .map(|s| s["body"].clone())
+            .unwrap_or(Value::Null)
+    };
+    assert_eq!(body("Acceptance Criteria"), criteria, "{shown}");
+    assert_eq!(body("Notes"), "New note.", "{shown}");
+    let saved = fixture.read("backlog/ST-009.md");
+    assert!(
+        saved
+            .trim_end()
+            .ends_with("edited sections Acceptance Criteria, Notes"),
+        "the entry is appended last: {saved}"
+    );
+    assert!(
+        saved.contains("updated: 2026-11-14\n"),
+        "metadata is kept: {saved}"
+    );
+
+    let after = sha256(&fixture, "ST-009");
+    for (args, code) in [
+        (
+            json!({"id": "ST-009", "expected_sha256": before, "sections": {"Notes": "Stale."}}),
+            "conflict",
+        ),
+        (
+            json!({"id": "ST-009", "expected_sha256": after, "sections": {"Changelog": "- rewritten"}}),
+            "field_not_writable",
+        ),
+        (
+            json!({"id": "ST-009", "expected_sha256": after, "sections": {"Evidence": "Proof."}}),
+            "field_not_writable",
+        ),
+        (
+            json!({"id": "ST-009", "expected_sha256": after, "sections": {"Notes": "  "}}),
+            "invalid_value",
+        ),
+        (
+            json!({"id": "ST-009", "expected_sha256": after, "sections": {"Acceptance Criteria": "Just prose."}}),
+            "invalid_value",
+        ),
+        (
+            json!({"id": "ST-009", "expected_sha256": after, "sections": {"Notes": "One\n## Changelog\n- forged"}}),
+            "invalid_value",
+        ),
+        (
+            json!({"id": "ST-009", "expected_sha256": after}),
+            "invalid_argument",
+        ),
+    ] {
+        let snapshot = fixture.snapshot();
+        let refused = server.tool("story_update", args.clone());
+        assert_eq!(tool_error(&refused)["code"], code, "{args}: {refused}");
+        assert_eq!(fixture.snapshot(), snapshot, "{args} changed a file");
+    }
+    server.finish();
 }
 
 #[test]
@@ -1762,6 +1917,40 @@ fn story_burndown_returns_the_json_of_story_burndown() {
 }
 
 #[test]
+fn story_pr_plan_returns_the_json_of_story_pr_plan() {
+    let fixture = Fixture::new().with_stories(12);
+    let before = fixture.snapshot();
+    let mut server = fixture.server();
+    let schemas = output_schemas(&mut server);
+
+    let ready = server.tool("story_pr_plan", json!({}));
+    let got = report(&ready, &schemas["story_pr_plan"], "story_pr_plan");
+    assert_eq!(got, fixture.cli(&["pr-plan", "--json"]));
+    assert_eq!(got["advisory"], true);
+
+    let args = json!({"ids": ["ST-001", "ST-002", "ST-003"], "max_points": 4, "max_stories": 2});
+    let narrowed = server.tool("story_pr_plan", args);
+    let got = report(&narrowed, &schemas["story_pr_plan"], "story_pr_plan");
+    let cli = fixture.cli(&[
+        "pr-plan",
+        "--ids",
+        "ST-001,ST-002,ST-003",
+        "--max-points",
+        "4",
+        "--max-stories",
+        "2",
+        "--json",
+    ]);
+    assert_eq!(got, cli);
+    assert_eq!(got["groups"][0]["kind"], "ladder", "{got:#}");
+
+    let missing = server.tool("story_pr_plan", json!({"ids": ["ST-404"]}));
+    assert_eq!(tool_error(&missing)["code"], "story_not_found");
+    server.finish();
+    assert_eq!(fixture.snapshot(), before);
+}
+
+#[test]
 fn story_forecast_returns_the_json_of_story_forecast() {
     let fixture = agile_fixture();
     let mut server = fixture.server();
@@ -1975,3 +2164,5 @@ fn taxonomy_propose_lists_uncovered_stories_and_judges_proposals_without_writing
     server.finish();
     assert_eq!(fixture.snapshot(), before, "the tool writes nothing");
 }
+
+mod common;

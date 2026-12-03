@@ -36,6 +36,26 @@ Link each blocked story to the spike with `depends_on`. `story lint`
 enforces it: an open spike that no story lists in `depends_on` fails
 `spike.unblocks`. If nothing is waiting on the answer, don't run the spike.
 
+### A spike for toil
+
+When `story lint` reports `toil.spike` (a routine task done by hand reached the
+threshold), file the spike from the ledger row instead of writing it by hand:
+
+```bash
+story new --type spike --toil renumber-ids --json
+```
+
+It prefills the could and should question, both exit criteria, and the trust
+pyramid (what, must, prove, why, how, asked top down), and links the spike on
+the row; rerun, it returns the open spike. The answer is exactly one of:
+
+- **Yes:** file and estimate the story that removes the task, then
+  `story toil set renumber-ids --story ST-###`.
+- **No:** `story toil set renumber-ids --no ending|judgment|cost --reason "..."`.
+  A no stops further spikes until its reason stops holding (`--no none`).
+
+`story set <spike> status=done` refuses until the row names one of the two.
+
 ## 3. Run it (if asked to do the research)
 
 - Mark it started: `story set <id> status=in-progress`.

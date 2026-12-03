@@ -71,7 +71,7 @@ impl Org {
             "VE-048",
             "draft",
             "depends_on: []\n",
-            "Paired varsity-web story for VC-109, and again VC-109. See VE-046 and XX-1.",
+            "Paired example-web story for VC-109, and again VC-109. See VE-046 and XX-1.",
         );
         org.story("web", "VE-049", "draft", "depends_on: [VC-120]\n", "None.");
         org.story("web", "VE-050", "draft", "depends_on: [VC-109]\n", "None.");
@@ -150,7 +150,7 @@ impl Org {
             .into_iter()
             .map(|reply| {
                 assert!(reply.get("error").is_none(), "{reply}");
-                reply["result"]["structuredContent"].clone()
+                common::body(&reply["result"]).clone()
             })
             .collect()
     }
@@ -300,7 +300,7 @@ fn a_mention_in_the_text_without_a_link_is_a_warning() {
     );
 
     // A story that keeps an old prefix names a story of its own repository: not a mention of
-    // another repository. varsity-core holds ST-001 and ST-002 beside its VC stories.
+    // another repository. example-core holds ST-001 and ST-002 beside its VC stories.
     org.story("core", "ST-001", "draft", "depends_on: []\n", "See VC-109.");
     let whole = org
         .mcp(
@@ -448,3 +448,5 @@ fn relates_to_is_a_list_field_saved_directly_after_depends_on() {
     // An empty value removes the field, as it does for every field of `story set`.
     assert!(!org.read("web", "VE-050").contains("\nrelates_to:"));
 }
+
+mod common;

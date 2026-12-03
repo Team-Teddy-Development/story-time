@@ -1,0 +1,1 @@
+/home/claude/story-time/gitea-gateway/target/debug/examples/live_verify: /home/claude/story-time/gitea-gateway/examples/live_verify.rs /home/claude/story-time/gitea-gateway/src/lib.rs /home/claude/story-time/gitea-gateway/src/story.rs

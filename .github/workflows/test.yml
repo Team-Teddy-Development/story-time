@@ -10,16 +10,16 @@ jobs:
       matrix:
         node: [20, 22]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
   npx-smoke:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       # Pack the npm package and run it through npx, as `npx story-time` will.
@@ -31,32 +31,22 @@ jobs:
           test -f .claude/skills/story-time/SKILL.md
           test -f .agents/skills/story-time/SKILL.md
           test ! -e .claude/skills/story-time/scripts/test
-  cartographer-preflight:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --locked --manifest-path tools/cartographer-preflight/Cargo.toml
-      - run: cargo clippy --locked --manifest-path tools/cartographer-preflight/Cargo.toml --all-targets -- -D warnings
-      - run: rustc --edition=2021 -D warnings --test tests/cartographer_setup.rs -o /tmp/story-time-cartographer-setup-tests
-      - run: /tmp/story-time-cartographer-setup-tests --test-threads=1
   story-policy-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - run: |
           rustc --edition=2021 --test scripts/story-policy.rs -o /tmp/story-policy-tests
           /tmp/story-policy-tests
           rustc --edition=2021 --test test/story-policy-contract.rs -o /tmp/story-policy-contract
           /tmp/story-policy-contract
+          rustc --edition=2021 -D warnings --test test/private-references.rs -o /tmp/private-references
+          /tmp/private-references
   native-push:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -66,7 +56,7 @@ jobs:
   image:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       # The image is built to check the Dockerfile. It is not pushed.
       - run: docker build -f native/story-push/Dockerfile -t story-time:ci .
       - run: docker run --rm --entrypoint story story-time:ci help

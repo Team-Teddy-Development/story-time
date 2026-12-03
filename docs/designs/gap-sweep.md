@@ -1,6 +1,6 @@
 # gap-sweep: find unfiled work and evidence-backed features
 
-*   **Author:** Eric Jernigan
+*   **Author:** Story Time maintainers
 *   **Status:** Implemented (revision 3, ST-029 and ST-030). Revision 2 text below is kept as reviewed.
 *   **Date:** 2026-11-13
 

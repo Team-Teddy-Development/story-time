@@ -20,6 +20,7 @@ const KEY_ORDER: &[&str] = &[
     "children",
     "remote",
     "remote_url",
+    "tracker_hash",
     "created",
     "updated",
 ];
@@ -143,6 +144,21 @@ pub fn serialize(story: &Value) -> Result<String, String> {
     ))
 }
 
+/// The frontmatter value of a tracker item ID: a number when it is all digits.
+pub fn remote_value(remote_id: &str) -> Result<Value, String> {
+    if !remote_id.is_empty() && remote_id.bytes().all(|c| c.is_ascii_digit()) {
+        let number = remote_id
+            .parse::<u64>()
+            .map_err(|_| "Remote ID exceeds integer range")?;
+        if number > 9_007_199_254_740_991 {
+            return Err("Remote ID exceeds exact numeric range".into());
+        }
+        Ok(json!(number))
+    } else {
+        Ok(json!(remote_id))
+    }
+}
+
 pub fn link(
     story: &Value,
     remote_id: &str,
@@ -158,17 +174,7 @@ pub fn link(
         "link" => "linked existing tracker item",
         _ => return Err(format!("Unsupported link action: {action}")),
     };
-    let remote = if !remote_id.is_empty() && remote_id.bytes().all(|c| c.is_ascii_digit()) {
-        let number = remote_id
-            .parse::<u64>()
-            .map_err(|_| "Remote ID exceeds integer range")?;
-        if number > 9_007_199_254_740_991 {
-            return Err("Remote ID exceeds exact numeric range".into());
-        }
-        json!(number)
-    } else {
-        json!(remote_id)
-    };
+    let remote = remote_value(remote_id)?;
     let mut out = story.clone();
     out.as_object_mut()
         .ok_or("Story must be an object")?
@@ -245,6 +251,14 @@ fn lead(s: &Value) -> String {
     }
 }
 
+/// A `-` or `*` bullet with text after it.
+fn list_item(line: &str) -> bool {
+    let line = line.trim_start();
+    line.strip_prefix('-')
+        .or_else(|| line.strip_prefix('*'))
+        .is_some_and(|tail| tail.starts_with(char::is_whitespace) && !tail.trim().is_empty())
+}
+
 pub fn acceptance_criteria(s: &Value) -> Vec<Value> {
     let raw = s
         .get("sections")
@@ -254,7 +268,11 @@ pub fn acceptance_criteria(s: &Value) -> Vec<Value> {
         })
         .and_then(Value::as_str)
         .unwrap_or("");
-    raw.lines()
+    let items: Vec<&str> = raw.lines().filter(|line| list_item(line)).collect();
+    let base = crate::criterion_level::base(items.iter().copied());
+    items
+        .into_iter()
+        .filter(|line| crate::criterion_level::indent(line) == base)
         .filter_map(|line| {
             let line = line.trim_start();
             let tail = line.strip_prefix('-').or_else(|| line.strip_prefix('*'))?;
@@ -785,6 +803,19 @@ mod tests {
             to_html("one < two\nline\n\n& end"),
             "<p>one &lt; two<br>line</p><p>&amp; end</p>"
         );
+    }
+    #[test]
+    fn an_indented_note_belongs_to_the_criterion_above_it() {
+        let mut s = story();
+        s["sections"]["Acceptance Criteria"] =
+            json!("- [x] Given one\n  - Note: about one\n- [ ] Given two\n    * deeper note");
+        let criteria = acceptance_criteria(&s);
+        assert_eq!(criteria.len(), 2, "{criteria:?}");
+        assert_eq!(criteria[0]["text"], "Given one");
+        assert_eq!(criteria[1]["text"], "Given two");
+        s["sections"]["Acceptance Criteria"] =
+            json!("  - [ ] Given an indented list\n  - [ ] Given its sibling");
+        assert_eq!(acceptance_criteria(&s).len(), 2);
     }
     #[test]
     fn spike_and_bug_cards() {

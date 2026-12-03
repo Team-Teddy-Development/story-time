@@ -187,10 +187,12 @@ pub(crate) fn apply(
     let ready = |s: &Js| matches!(s.get("status"), Js::Str(st) if st == "ready");
     if ready(&next) && !ready(current) && !force {
         let stories = list::stories(dir, None).map_err(Refusal::Other)?;
+        let unmerged = crate::next_id::reserved_ids(dir).unwrap_or_default();
         let ctx = Context {
             stories: Some(&stories),
             root: Some(root),
             org,
+            unmerged: Some(&unmerged),
             ..Context::default()
         };
         let errors: Vec<lint::Finding> = lint::lint_story(&next, &ctx)
@@ -201,6 +203,12 @@ pub(crate) fn apply(
         if !errors.is_empty() {
             return Err(Refusal::NotReady(errors));
         }
+    }
+
+    // ST-242: a spike filed for a toil row is accepted only once the row names its outcome.
+    let done = |s: &Js| matches!(s.get("status"), Js::Str(st) if st == "done");
+    if done(&next) && !done(current) {
+        crate::toil::project::acceptance_at(root, &next).map_err(Refusal::Other)?;
     }
 
     let summary = changes

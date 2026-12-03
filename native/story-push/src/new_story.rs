@@ -31,8 +31,36 @@ pub fn run(args: &[String]) -> Result<String, Failure> {
     let images = story_images::from_paths(&flags.values("image").unwrap_or_default())?;
     let _lock = adoption_apply::lock_for_write(&loaded.root)?;
     let date = Utc::now().format("%Y-%m-%d").to_string();
-    let story =
-        create(&flags, &images, &dir, &prefix, &date, usize::MAX, 0.0).map_err(String::from)?;
+    let story = match flags.value("toil") {
+        // ST-242: a spike for a toil row, opened through the spike saga.
+        Some(task) => {
+            if flags.value("type").is_some_and(|t| t != "spike") {
+                return Err("--toil files a spike; leave out --type or use --type spike.".into());
+            }
+            if !images.is_empty() {
+                return Err("--toil does not take --image; add images with story set.".into());
+            }
+            let tracker = crate::toil::project::BacklogSpikes {
+                dir: &dir,
+                prefix: &prefix,
+                date: &date,
+                args,
+                created: Default::default(),
+            };
+            let (story, created) =
+                crate::toil::project::new_spike(&loaded.root, &settings, &tracker, task)?;
+            if !created && !flags.has("json") {
+                let id = story.get("id").string();
+                return Ok(format!(
+                    "{id} is already the open spike for the toil row {task}.\n"
+                ));
+            }
+            story
+        }
+        None => {
+            create(&flags, &images, &dir, &prefix, &date, usize::MAX, 0.0).map_err(String::from)?
+        }
+    };
     let id = story.get("id").string();
     Ok(if flags.has("json") {
         format!("{}\n", story.json())
@@ -96,7 +124,10 @@ pub(crate) fn create(
             sections.push(("Acceptance Criteria".into(), text(&bullets)));
         }
     }
-    sections.push(("Changelog".into(), text(&format!("- {date} created"))));
+    if let (true, Some(_)) = (kind == "spike", flags.value("toil")) {
+        sections.push(("Trust Pyramid".into(), text(crate::toil::spike::PYRAMID)));
+    }
+    sections.push(("Changelog".into(), text(&changelog(flags, date))));
 
     let mut taken = (floor, String::new());
     for _ in 0..attempts {
@@ -130,6 +161,17 @@ pub(crate) fn create(
     Err(CreateError::Taken(taken.1))
 }
 
+/// The first changelog lines. A size set at creation logs `set size=N`, as `story set` does, so
+/// velocity counts the story's points (ST-206).
+fn changelog(flags: &Flags, date: &str) -> String {
+    let mut log = format!("- {date} created");
+    if let Some(size) = flags.value("size") {
+        let size = js_number::to_string(js_number::string_to_number(size));
+        log.push_str(&format!("\n- {date} set size={size}"));
+    }
+    log
+}
+
 fn draft(
     flags: &Flags,
     id: &str,
@@ -145,7 +187,7 @@ fn draft(
         ("status".into(), text("draft")),
         ("type".into(), text(kind)),
     ];
-    for key in ["epic", "persona"] {
+    for key in ["epic", "persona", "toil"] {
         if let Some(value) = flags.value(key) {
             fields.push((key.into(), text(value)));
         }

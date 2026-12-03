@@ -605,3 +605,64 @@ fn a_machine_outside_the_root_reads_the_same_whether_it_exists() {
         );
     }
 }
+
+/// ST-207: a dependency filed on an unmerged branch (a story-time/<id> proposal) is a warning;
+/// an id known on no branch stays an error.
+#[test]
+fn a_dependency_on_an_unmerged_branch_warns_and_an_unknown_one_errors() {
+    let s = Sandbox::new();
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(args)
+            .current_dir(&s.0)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    git(&["init", "-q", "-b", "main"]);
+    s.story(
+        "ST-001",
+        "title: Waits on a proposal\nstatus: draft\ntype: story\nsize: 2\ndepends_on: [ST-002, ST-099]",
+        &[("Story", GOOD_STORY), ("Acceptance Criteria", GOOD_AC)],
+    );
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "main"]);
+    git(&["checkout", "-q", "-b", "story-time/ST-002"]);
+    s.story(
+        "ST-002",
+        "title: Proposed\nstatus: draft\ntype: story\nsize: 1\ndepends_on: []",
+        &[("Story", GOOD_STORY), ("Acceptance Criteria", GOOD_AC)],
+    );
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "proposal"]);
+    git(&["checkout", "-q", "main"]);
+    assert!(!s.0.join("backlog/ST-002.md").exists());
+
+    let out = Command::new(env!("CARGO_BIN_EXE_story"))
+        .args(["lint", "ST-001", "--json"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap())
+        .env("HOME", &s.0)
+        .current_dir(&s.0)
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let findings = report[0]["findings"].as_array().unwrap();
+    let about = |id: &str| -> Vec<&serde_json::Value> {
+        findings
+            .iter()
+            .filter(|f| f["message"].as_str().unwrap_or_default().contains(id))
+            .collect()
+    };
+    let proposed = about("ST-002");
+    assert_eq!(proposed.len(), 1, "{report}");
+    assert_eq!(proposed[0]["severity"], "warning", "{report}");
+    let unknown = about("ST-099");
+    assert_eq!(unknown.len(), 1, "{report}");
+    assert_eq!(unknown[0]["severity"], "error", "{report}");
+}

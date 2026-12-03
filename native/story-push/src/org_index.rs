@@ -12,6 +12,9 @@ pub(crate) struct OrgRepo {
 
 pub(crate) struct OrgIndex {
     repos: Vec<OrgRepo>,
+    /// Repositories of the org that could not be read (ST-226): key and declared prefixes.
+    /// Their stories are unknown, not absent.
+    unreadable: Vec<(String, Vec<String>)>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -43,7 +46,51 @@ fn has_id(story: &Js, id: &str) -> bool {
 
 impl OrgIndex {
     pub(crate) fn new(repos: Vec<OrgRepo>) -> Self {
-        Self { repos }
+        Self {
+            repos,
+            unreadable: Vec::new(),
+        }
+    }
+
+    /// Records a repository of the org whose stories could not be read.
+    pub(crate) fn with_unreadable(mut self, key: String, prefixes: Vec<String>) -> Self {
+        self.unreadable.push((key, prefixes));
+        self
+    }
+
+    /// The key of an unreadable repository that a story needs, if any (ST-226). `links` are
+    /// the ids the story links: each needs the unreadable repository that declares its prefix,
+    /// and an id whose prefix nobody declares and that no readable repository holds might be
+    /// in any unreadable one. `mentions` are ids its text names: each needs the unreadable
+    /// repository that declares its prefix. `spike` is the id of a spike, whose dependents
+    /// might be in an unreadable repository when no readable one lists it.
+    pub(crate) fn unreadable_for(
+        &self,
+        links: &[&str],
+        mentions: &[&str],
+        spike: Option<&str>,
+    ) -> Option<&str> {
+        let first = self.unreadable.first().map(|(key, _)| key.as_str())?;
+        let declarer = |id: &str| {
+            let prefix = prefix_of(id)?;
+            self.unreadable
+                .iter()
+                .find(|(_, prefixes)| prefixes.iter().any(|p| p == prefix))
+                .map(|(key, _)| key.as_str())
+        };
+        let unaccounted = |id: &str| {
+            let declared = prefix_of(id).is_some_and(|p| !self.owners(p).is_empty());
+            let held = self
+                .repos
+                .iter()
+                .any(|repo| repo.stories.iter().any(|s| has_id(s, id)));
+            !declared && !held
+        };
+        links
+            .iter()
+            .find_map(|id| declarer(id).or_else(|| unaccounted(id).then_some(first)))
+            .or_else(|| mentions.iter().find_map(|id| declarer(id)))
+            .or_else(|| spike.filter(|id| !self.has_dependent(id)).map(|_| first))
     }
 
     /// The keys of the repositories that declare `prefix`.
@@ -151,6 +198,29 @@ mod tests {
             ),
             repo("web", &["VE"], vec![story("VE-046", &["VC-109"])]),
         ])
+    }
+
+    #[test]
+    fn an_unreadable_repository_is_needed_only_by_ids_it_could_hold() {
+        let org = org().with_unreadable("gone".into(), vec!["GX".into()]);
+        assert_eq!(org.unreadable_for(&["VC-109"], &[], None), None);
+        assert_eq!(org.unreadable_for(&["GX-001"], &[], None), Some("gone"));
+        assert_eq!(org.unreadable_for(&[], &["GX-002"], None), Some("gone"));
+        assert_eq!(
+            org.unreadable_for(&["ZZ-404"], &[], None),
+            Some("gone"),
+            "unaccounted"
+        );
+        assert_eq!(
+            org.unreadable_for(&[], &["ZZ-404"], None),
+            None,
+            "prose is not a link"
+        );
+        assert_eq!(org.unreadable_for(&[], &[], Some("SP-999")), Some("gone"));
+        assert_eq!(
+            super::OrgIndex::new(Vec::new()).unreadable_for(&["GX-001"], &[], None),
+            None
+        );
     }
 
     #[test]
