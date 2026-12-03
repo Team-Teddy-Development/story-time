@@ -15,11 +15,7 @@ use crate::{
     new_story,
 };
 use serde_json::Value;
-use std::{
-    cell::RefCell,
-    fs,
-    path::Path,
-};
+use std::{cell::RefCell, fs, path::Path};
 
 pub(crate) fn repository(root: &Path, settings: &Value) -> FileLedgerRepository {
     FileLedgerRepository {
@@ -119,7 +115,10 @@ pub(crate) struct BacklogSpikes<'a> {
 impl SpikeTracker for BacklogSpikes<'_> {
     fn is_open(&self, id: &str) -> Result<bool, String> {
         Ok(list::get(self.dir, id)?.is_some_and(|story| {
-            !matches!(story.get("status").string().as_str(), "done" | "split" | "archived")
+            !matches!(
+                story.get("status").string().as_str(),
+                "done" | "split" | "archived"
+            )
         }))
     }
 
@@ -150,10 +149,18 @@ impl SpikeTracker for BacklogSpikes<'_> {
         // The prefilled exits come first; the caller's own --ac lines follow them.
         flags_args.extend(args);
         let flags = Flags::parse(&flags_args).map_err(|f| f.message)?;
-        let story = new_story::create(&flags, &[], self.dir, self.prefix, self.date, usize::MAX, 0.0)
-            .map_err(|e| match e {
-                CreateError::Taken(m) | CreateError::Other(m) => m,
-            })?;
+        let story = new_story::create(
+            &flags,
+            &[],
+            self.dir,
+            self.prefix,
+            self.date,
+            usize::MAX,
+            0.0,
+        )
+        .map_err(|e| match e {
+            CreateError::Taken(m) | CreateError::Other(m) => m,
+        })?;
         let id = story.get("id").string();
         *self.created.borrow_mut() = Some(story);
         Ok(id)
@@ -165,19 +172,22 @@ impl SpikeTracker for BacklogSpikes<'_> {
 }
 
 /// `story new --toil <task-id>`: opens the row's spike through the saga and returns the spike
-/// story, whether filed now or already open.
+/// story, and whether it was filed now (`false`: the row's spike was already open).
 pub(crate) fn new_spike(
     root: &Path,
     settings: &Value,
     tracker: &BacklogSpikes,
     task_id: &str,
-) -> Result<Js, String> {
+) -> Result<(Js, bool), String> {
     let repo = repository(root, settings);
     match spike::open_spike(&repo, tracker, task_id)? {
-        Opened::Created(_) => Ok(tracker.created.borrow_mut().take().expect("created spike")),
-        Opened::Existing(id) => {
-            list::get(tracker.dir, &id)?.ok_or_else(|| format!("Story {id} not found."))
-        }
+        Opened::Created(_) => Ok((
+            tracker.created.borrow_mut().take().expect("created spike"),
+            true,
+        )),
+        Opened::Existing(id) => list::get(tracker.dir, &id)?
+            .map(|story| (story, false))
+            .ok_or_else(|| format!("Story {id} not found.")),
     }
 }
 

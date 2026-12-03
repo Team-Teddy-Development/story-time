@@ -2,7 +2,9 @@
 //! `toml_subset` reads, written back in one canonical order so a rewrite changes only what a
 //! command changed.
 
-use super::ledger::{check_date, check_id, Decision, Layer, Ledger, NoReason, Occurrence, Status, Task};
+use super::ledger::{
+    check_date, check_id, Decision, Layer, Ledger, NoReason, Occurrence, Status, Task,
+};
 use crate::toml_subset;
 use serde_json::{Map, Value};
 
@@ -22,8 +24,13 @@ const TASK_KEYS: [&str; 10] = [
 
 pub(crate) fn decode(text: &str) -> Result<Ledger, String> {
     let document = toml_subset::parse(text)?;
-    if let Some(key) = document.as_object().and_then(|o| o.keys().find(|k| *k != "task")) {
-        return Err(format!("unknown top-level key \"{key}\"; the ledger holds [[task]] rows"));
+    if let Some(key) = document
+        .as_object()
+        .and_then(|o| o.keys().find(|k| *k != "task"))
+    {
+        return Err(format!(
+            "unknown top-level key \"{key}\"; the ledger holds [[task]] rows"
+        ));
     }
     let rows = match document.get("task") {
         None => return Ok(Ledger::default()),
@@ -34,7 +41,11 @@ pub(crate) fn decode(text: &str) -> Result<Ledger, String> {
     for (i, row) in rows.iter().enumerate() {
         let task = task(row).map_err(|e| format!("task {}: {e}", i + 1))?;
         if ledger.get(&task.id).is_some() {
-            return Err(format!("task {}: the id \"{}\" is listed twice", i + 1, task.id));
+            return Err(format!(
+                "task {}: the id \"{}\" is listed twice",
+                i + 1,
+                task.id
+            ));
         }
         ledger.tasks.push(task);
     }
@@ -48,7 +59,10 @@ fn task(row: &Value) -> Result<Task, String> {
     }
     let id = text(row, "id")?.ok_or("a row needs an id")?;
     check_id(&id)?;
-    let mut task = Task::new(&id, &text(row, "description")?.unwrap_or_else(|| id.clone()));
+    let mut task = Task::new(
+        &id,
+        &text(row, "description")?.unwrap_or_else(|| id.clone()),
+    );
     if let Some(layer) = text(row, "layer")? {
         task.layer = Layer::parse(&layer)?;
     }
@@ -102,7 +116,8 @@ pub(crate) fn encode(ledger: &Ledger) -> String {
     let mut out = String::from(HEADER);
     for task in &ledger.tasks {
         out.push_str("\n[[task]]\n");
-        let mut line = |key: &str, value: &str| out.push_str(&format!("{key} = {}\n", quote(value)));
+        let mut line =
+            |key: &str, value: &str| out.push_str(&format!("{key} = {}\n", quote(value)));
         line("id", &task.id);
         line("description", &task.description);
         line("layer", task.layer.name());
@@ -169,8 +184,16 @@ mod tests {
     fn sample() -> Ledger {
         let mut renumber = Task::new("renumber-ids", "Renumber colliding story ids \"by hand\"");
         renumber.occurrences = vec![
-            Occurrence { date: "2026-12-01".into(), context: "example-org/example-repo".into(), evidence: "https://example.com/pr/1".into() },
-            Occurrence { date: "2026-12-02".into(), context: "example-org/example-repo".into(), evidence: "https://example.com/pr/2".into() },
+            Occurrence {
+                date: "2026-12-01".into(),
+                context: "example-org/example-repo".into(),
+                evidence: "https://example.com/pr/1".into(),
+            },
+            Occurrence {
+                date: "2026-12-02".into(),
+                context: "example-org/example-repo".into(),
+                evidence: "https://example.com/pr/2".into(),
+            },
         ];
         renumber.spike = Some("ST-240".into());
         renumber.playbook = Some("docs/playbooks/renumber-ids.md".into());
@@ -178,8 +201,14 @@ mod tests {
         flip.layer = Layer::MustProse;
         flip.status = Status::Closed;
         flip.check = Some("ci/status.yml".into());
-        flip.decision = Some(Decision { reason: NoReason::Cost, detail: "Two minutes a month".into(), date: "2026-12-03".into() });
-        Ledger { tasks: vec![renumber, flip] }
+        flip.decision = Some(Decision {
+            reason: NoReason::Cost,
+            detail: "Two minutes a month".into(),
+            date: "2026-12-03".into(),
+        });
+        Ledger {
+            tasks: vec![renumber, flip],
+        }
     }
 
     #[test]
@@ -193,7 +222,10 @@ mod tests {
         let text = encode(&sample());
         assert!(text.starts_with("# Toil ledger"), "{text}");
         assert!(text.contains("[[task]]\nid = \"renumber-ids\"\n"), "{text}");
-        assert!(text.contains("description = \"Renumber colliding story ids \\\"by hand\\\"\"\n"), "{text}");
+        assert!(
+            text.contains("description = \"Renumber colliding story ids \\\"by hand\\\"\"\n"),
+            "{text}"
+        );
         assert!(text.contains("  { date = \"2026-12-01\", context = \"example-org/example-repo\", evidence = \"https://example.com/pr/1\" },\n"), "{text}");
         assert!(text.contains("decision = { reason = \"cost\", detail = \"Two minutes a month\", date = \"2026-12-03\" }\n"), "{text}");
         assert_eq!(encode(&decode(&text).unwrap()), text);
@@ -209,7 +241,8 @@ mod tests {
     fn a_bad_row_is_refused_with_its_reason() {
         let bad_layer = "[[task]]\nid = \"a\"\ndescription = \"A\"\nlayer = \"vibes\"\nstatus = \"open\"\noccurrences = []\n";
         assert!(decode(bad_layer).unwrap_err().contains("layer"));
-        let duplicate = "[[task]]\nid = \"a\"\noccurrences = []\n[[task]]\nid = \"a\"\noccurrences = []\n";
+        let duplicate =
+            "[[task]]\nid = \"a\"\noccurrences = []\n[[task]]\nid = \"a\"\noccurrences = []\n";
         assert!(decode(duplicate).unwrap_err().contains("twice"));
         let unknown = "[[task]]\nid = \"a\"\nowner = \"me\"\noccurrences = []\n";
         assert!(decode(unknown).unwrap_err().contains("owner"));

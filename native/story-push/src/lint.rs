@@ -917,10 +917,7 @@ fn toil_json(findings: &[crate::toil::rules::ToilFinding]) -> Js {
                 ("invest".into(), Js::Str("toil".into())),
                 ("severity".into(), Js::Str(f.severity.name().into())),
                 ("message".into(), Js::Str(f.message.clone())),
-                (
-                    "task".into(),
-                    f.task.clone().map_or(Js::Undefined, Js::Str),
-                ),
+                ("task".into(), f.task.clone().map_or(Js::Undefined, Js::Str)),
             ])
         })
         .collect();
@@ -945,7 +942,12 @@ fn toil_human(findings: &[crate::toil::rules::ToilFinding]) -> String {
     );
     std::iter::once(head)
         .chain(findings.iter().map(|f| {
-            format!("  {:<7} [toil] {:<25} {}", f.severity.name(), f.rule, f.message)
+            format!(
+                "  {:<7} [toil] {:<25} {}",
+                f.severity.name(),
+                f.rule,
+                f.message
+            )
         }))
         .collect::<Vec<_>>()
         .join("\n")
@@ -1016,7 +1018,10 @@ mod criteria_tests {
         )
         .unwrap();
         let stories = [spike.clone()];
-        let ctx = Context { stories: Some(&stories), ..Context::default() };
+        let ctx = Context {
+            stories: Some(&stories),
+            ..Context::default()
+        };
         assert_eq!(spike_unblocks(&spike, &ctx), Ok(Vec::new()));
     }
 }

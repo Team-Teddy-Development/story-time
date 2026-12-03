@@ -47,10 +47,19 @@ pub fn run(args: &[String]) -> Result<String, Failure> {
                 args,
                 created: Default::default(),
             };
-            crate::toil::project::new_spike(&loaded.root, &settings, &tracker, task)?
+            let (story, created) =
+                crate::toil::project::new_spike(&loaded.root, &settings, &tracker, task)?;
+            if !created && !flags.has("json") {
+                let id = story.get("id").string();
+                return Ok(format!(
+                    "{id} is already the open spike for the toil row {task}.\n"
+                ));
+            }
+            story
         }
-        None => create(&flags, &images, &dir, &prefix, &date, usize::MAX, 0.0)
-            .map_err(String::from)?,
+        None => {
+            create(&flags, &images, &dir, &prefix, &date, usize::MAX, 0.0).map_err(String::from)?
+        }
     };
     let id = story.get("id").string();
     Ok(if flags.has("json") {
@@ -116,10 +125,7 @@ pub(crate) fn create(
         }
     }
     if let (true, Some(_)) = (kind == "spike", flags.value("toil")) {
-        sections.push((
-            "Trust Pyramid".into(),
-            text(crate::toil::spike::PYRAMID),
-        ));
+        sections.push(("Trust Pyramid".into(), text(crate::toil::spike::PYRAMID)));
     }
     sections.push(("Changelog".into(), text(&changelog(flags, date))));
 

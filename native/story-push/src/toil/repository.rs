@@ -77,9 +77,14 @@ impl LedgerRepository for FileLedgerRepository {
 /// Writes `text` beside `path` under a temporary name, creating the directory.
 fn staged(path: &Path, text: &str) -> Result<PathBuf, String> {
     let parent = path.parent().ok_or("A toil path needs a directory.")?;
-    fs::create_dir_all(parent).map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
+    fs::create_dir_all(parent)
+        .map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
     let name = path.file_name().ok_or("A toil path needs a file name.")?;
-    let temp = parent.join(format!(".{}.{}.tmp", name.to_string_lossy(), std::process::id()));
+    let temp = parent.join(format!(
+        ".{}.{}.tmp",
+        name.to_string_lossy(),
+        std::process::id()
+    ));
     fs::write(&temp, text).map_err(|e| format!("Could not write {}: {e}", temp.display()))?;
     Ok(temp)
 }
@@ -144,7 +149,10 @@ fn walk(root: &Path, dir: &Path, found: &mut Vec<Playbook>) -> Result<(), String
                 .components()
                 .map(|c| c.as_os_str().to_string_lossy().into_owned())
                 .collect();
-            found.push(Playbook { path: parts.join("/"), text });
+            found.push(Playbook {
+                path: parts.join("/"),
+                text,
+            });
         }
     }
     Ok(())
@@ -186,13 +194,27 @@ mod tests {
         let root = temp_root("save");
         let mut ledger = Ledger::default();
         ledger
-            .record("renumber-ids", None, Occurrence { date: "2026-12-03".into(), context: "x".into(), evidence: "https://example.com".into() })
+            .record(
+                "renumber-ids",
+                None,
+                Occurrence {
+                    date: "2026-12-03".into(),
+                    context: "x".into(),
+                    evidence: "https://example.com".into(),
+                },
+            )
             .unwrap();
         let repo = repo(&root);
         repo.save(&ledger).unwrap();
         assert_eq!(repo.load(), Ok(Some(ledger.clone())));
-        assert_eq!(fs::read_to_string(root.join("backlog/toil.md")).unwrap(), render::table(&ledger));
-        assert_eq!(fs::read_to_string(root.join("backlog/toil.toml")).unwrap(), codec::encode(&ledger));
+        assert_eq!(
+            fs::read_to_string(root.join("backlog/toil.md")).unwrap(),
+            render::table(&ledger)
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("backlog/toil.toml")).unwrap(),
+            codec::encode(&ledger)
+        );
     }
 
     #[test]
@@ -201,7 +223,10 @@ mod tests {
         fs::create_dir_all(root.join("backlog")).unwrap();
         fs::write(root.join("backlog/toil.toml"), "[[task]]\nid = 3\n").unwrap();
         let error = repo(&root).load().unwrap_err();
-        assert!(error.contains("backlog/toil.toml") && error.contains("id"), "{error}");
+        assert!(
+            error.contains("backlog/toil.toml") && error.contains("id"),
+            "{error}"
+        );
     }
 
     #[test]
@@ -214,7 +239,14 @@ mod tests {
         fs::write(root.join("docs/playbooks/nested/c.md"), "C").unwrap();
         let found = playbooks(&root, "docs/playbooks").unwrap();
         let paths: Vec<&str> = found.iter().map(|p| p.path.as_str()).collect();
-        assert_eq!(paths, ["docs/playbooks/a.md", "docs/playbooks/b.md", "docs/playbooks/nested/c.md"]);
+        assert_eq!(
+            paths,
+            [
+                "docs/playbooks/a.md",
+                "docs/playbooks/b.md",
+                "docs/playbooks/nested/c.md"
+            ]
+        );
         assert_eq!(found[0].text, "A");
         assert_eq!(playbooks(&root, "docs/none").unwrap(), []);
     }

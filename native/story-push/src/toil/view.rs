@@ -45,7 +45,7 @@ pub(crate) fn recorded(outcome: &Recorded) -> &'static str {
     match outcome {
         Recorded::NewRow => "new-row",
         Recorded::NewOccurrence => "new-occurrence",
-        Recorded::AlreadyRecorded => "already-recorded",
+        Recorded::SameSitting => "already-recorded",
     }
 }
 
@@ -55,7 +55,11 @@ pub(crate) fn summary(ledger: &Ledger) -> Value {
         .iter()
         .map(|(layer, n)| (layer.name().to_owned(), json!(n)))
         .collect();
-    let prose: usize = breakdown.iter().filter(|(l, _)| l.is_prose()).map(|(_, n)| n).sum();
+    let prose: usize = breakdown
+        .iter()
+        .filter(|(l, _)| l.is_prose())
+        .map(|(_, n)| n)
+        .sum();
     json!({ "rows": ledger.tasks.len(), "prose": prose, "layers": layers })
 }
 

@@ -92,12 +92,15 @@ impl Layer {
         }
     }
     pub(crate) fn parse(name: &str) -> Result<Self, String> {
-        Self::ALL.into_iter().find(|l| l.name() == name).ok_or_else(|| {
-            format!(
-                "A toil layer is one of: {}; got \"{name}\".",
-                Self::ALL.map(Layer::name).join(", ")
-            )
-        })
+        Self::ALL
+            .into_iter()
+            .find(|l| l.name() == name)
+            .ok_or_else(|| {
+                format!(
+                    "A toil layer is one of: {}; got \"{name}\".",
+                    Self::ALL.map(Layer::name).join(", ")
+                )
+            })
     }
     /// Prose a person must read and carry out: the bottom of the pyramid.
     pub(crate) fn is_prose(self) -> bool {
@@ -115,12 +118,15 @@ impl NoReason {
         }
     }
     pub(crate) fn parse(name: &str) -> Result<Self, String> {
-        Self::ALL.into_iter().find(|r| r.name() == name).ok_or_else(|| {
-            format!(
-                "A recorded no gives its reason as one of: {}; got \"{name}\".",
-                Self::ALL.map(NoReason::name).join(", ")
-            )
-        })
+        Self::ALL
+            .into_iter()
+            .find(|r| r.name() == name)
+            .ok_or_else(|| {
+                format!(
+                    "A recorded no gives its reason as one of: {}; got \"{name}\".",
+                    Self::ALL.map(NoReason::name).join(", ")
+                )
+            })
     }
 }
 
@@ -149,7 +155,7 @@ pub(crate) struct Ledger {
 pub(crate) enum Recorded {
     NewRow,
     NewOccurrence,
-    AlreadyRecorded,
+    SameSitting,
 }
 
 impl Task {
@@ -180,9 +186,10 @@ impl Ledger {
             self.tasks.push(task);
             return Ok(Recorded::NewRow);
         };
-        let same_sitting = |o: &Occurrence| o.date == occurrence.date && o.context == occurrence.context;
+        let same_sitting =
+            |o: &Occurrence| o.date == occurrence.date && o.context == occurrence.context;
         if task.occurrences.iter().any(same_sitting) {
-            return Ok(Recorded::AlreadyRecorded);
+            return Ok(Recorded::SameSitting);
         }
         task.occurrences.push(occurrence);
         Ok(Recorded::NewOccurrence)
@@ -194,7 +201,9 @@ impl Ledger {
 pub(crate) fn check_id(id: &str) -> Result<(), String> {
     let valid = !id.is_empty()
         && id.len() <= 64
-        && id.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
         && !id.starts_with('-')
         && !id.ends_with('-')
         && !id.contains("--");
@@ -254,7 +263,12 @@ impl Ledger {
             format!("No toil row {id}. Record it first: story toil record {id} --evidence <URL>")
         })?;
         let before = task.clone();
-        if let Some(description) = patch.description.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+        if let Some(description) = patch
+            .description
+            .as_deref()
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+        {
             task.description = description.into();
         }
         if let Some(layer) = patch.layer {
@@ -295,7 +309,11 @@ mod tests {
     #[test]
     fn recording_a_new_task_adds_a_row_with_one_occurrence() {
         let mut ledger = Ledger::default();
-        let outcome = ledger.record("renumber-ids", Some("Renumber colliding story ids"), seen("2026-12-03", "example-org/example-repo"));
+        let outcome = ledger.record(
+            "renumber-ids",
+            Some("Renumber colliding story ids"),
+            seen("2026-12-03", "example-org/example-repo"),
+        );
         assert_eq!(outcome, Ok(Recorded::NewRow));
         let task = ledger.get("renumber-ids").expect("row added");
         assert_eq!(task.count(), 1);
@@ -306,33 +324,60 @@ mod tests {
     #[test]
     fn recording_twice_on_the_same_day_and_context_counts_once() {
         let mut ledger = Ledger::default();
-        let first = ledger.record("renumber-ids", None, seen("2026-12-03", "example-org/example-repo"));
-        let second = ledger.record("renumber-ids", None, seen("2026-12-03", "example-org/example-repo"));
-        assert_eq!((first, second), (Ok(Recorded::NewRow), Ok(Recorded::AlreadyRecorded)));
+        let first = ledger.record(
+            "renumber-ids",
+            None,
+            seen("2026-12-03", "example-org/example-repo"),
+        );
+        let second = ledger.record(
+            "renumber-ids",
+            None,
+            seen("2026-12-03", "example-org/example-repo"),
+        );
+        assert_eq!(
+            (first, second),
+            (Ok(Recorded::NewRow), Ok(Recorded::SameSitting))
+        );
         assert_eq!(ledger.get("renumber-ids").unwrap().count(), 1);
     }
 
     #[test]
     fn another_day_or_another_context_is_another_occurrence() {
         let mut ledger = Ledger::default();
-        ledger.record("renumber-ids", None, seen("2026-12-01", "example-org/a")).unwrap();
-        assert_eq!(ledger.record("renumber-ids", None, seen("2026-12-02", "example-org/a")), Ok(Recorded::NewOccurrence));
-        assert_eq!(ledger.record("renumber-ids", None, seen("2026-12-02", "example-org/b")), Ok(Recorded::NewOccurrence));
+        ledger
+            .record("renumber-ids", None, seen("2026-12-01", "example-org/a"))
+            .unwrap();
+        assert_eq!(
+            ledger.record("renumber-ids", None, seen("2026-12-02", "example-org/a")),
+            Ok(Recorded::NewOccurrence)
+        );
+        assert_eq!(
+            ledger.record("renumber-ids", None, seen("2026-12-02", "example-org/b")),
+            Ok(Recorded::NewOccurrence)
+        );
         assert_eq!(ledger.get("renumber-ids").unwrap().count(), 3);
     }
 
     #[test]
     fn a_row_without_a_description_is_described_by_its_id() {
         let mut ledger = Ledger::default();
-        ledger.record("flip-status", None, seen("2026-12-03", "x")).unwrap();
-        assert_eq!(ledger.get("flip-status").unwrap().description, "flip-status");
+        ledger
+            .record("flip-status", None, seen("2026-12-03", "x"))
+            .unwrap();
+        assert_eq!(
+            ledger.get("flip-status").unwrap().description,
+            "flip-status"
+        );
     }
 
     #[test]
     fn a_task_id_is_kebab_case() {
         let mut ledger = Ledger::default();
         for bad in ["", "Renumber", "renumber ids", "-x", "a/b"] {
-            assert!(ledger.record(bad, None, seen("2026-12-03", "x")).is_err(), "{bad:?} accepted");
+            assert!(
+                ledger.record(bad, None, seen("2026-12-03", "x")).is_err(),
+                "{bad:?} accepted"
+            );
         }
         assert!(ledger.tasks.is_empty());
     }
@@ -349,7 +394,9 @@ mod tests {
 
     fn one_row() -> Ledger {
         let mut ledger = Ledger::default();
-        ledger.record("renumber-ids", None, seen("2026-12-03", "x")).unwrap();
+        ledger
+            .record("renumber-ids", None, seen("2026-12-03", "x"))
+            .unwrap();
         ledger
     }
 
@@ -365,32 +412,75 @@ mod tests {
         };
         assert_eq!(ledger.apply("renumber-ids", &patch), Ok(true));
         let task = ledger.get("renumber-ids").unwrap();
-        assert_eq!((task.layer, task.status), (Layer::MustCheck, Status::Closed));
+        assert_eq!(
+            (task.layer, task.status),
+            (Layer::MustCheck, Status::Closed)
+        );
         assert_eq!(task.story.as_deref(), Some("ST-250"));
         assert_eq!(task.check.as_deref(), Some("ci/ids.yml"));
-        assert_eq!(ledger.apply("renumber-ids", &patch), Ok(false), "a repeated set changes nothing");
+        assert_eq!(
+            ledger.apply("renumber-ids", &patch),
+            Ok(false),
+            "a repeated set changes nothing"
+        );
     }
 
     #[test]
     fn a_patch_clears_a_link_and_reopens_a_no() {
         let mut ledger = one_row();
-        let no = Decision { reason: NoReason::Cost, detail: "cheap".into(), date: "2026-12-03".into() };
-        ledger.apply("renumber-ids", &Patch { decision: Some(Some(no)), playbook: Some(Some("p.md".into())), ..Patch::default() }).unwrap();
-        ledger.apply("renumber-ids", &Patch { decision: Some(None), playbook: Some(None), ..Patch::default() }).unwrap();
+        let no = Decision {
+            reason: NoReason::Cost,
+            detail: "cheap".into(),
+            date: "2026-12-03".into(),
+        };
+        ledger
+            .apply(
+                "renumber-ids",
+                &Patch {
+                    decision: Some(Some(no)),
+                    playbook: Some(Some("p.md".into())),
+                    ..Patch::default()
+                },
+            )
+            .unwrap();
+        ledger
+            .apply(
+                "renumber-ids",
+                &Patch {
+                    decision: Some(None),
+                    playbook: Some(None),
+                    ..Patch::default()
+                },
+            )
+            .unwrap();
         let task = ledger.get("renumber-ids").unwrap();
         assert_eq!((task.decision.clone(), task.playbook.clone()), (None, None));
     }
 
     #[test]
     fn a_patch_to_an_unknown_row_is_refused() {
-        let error = Ledger::default().apply("renumber-ids", &Patch::default()).unwrap_err();
+        let error = Ledger::default()
+            .apply("renumber-ids", &Patch::default())
+            .unwrap_err();
         assert!(error.contains("story toil record renumber-ids"), "{error}");
     }
 
     #[test]
     fn a_no_needs_its_reason_in_words() {
         let mut ledger = one_row();
-        let blank = Decision { reason: NoReason::Cost, detail: " ".into(), date: "2026-12-03".into() };
-        assert!(ledger.apply("renumber-ids", &Patch { decision: Some(Some(blank)), ..Patch::default() }).is_err());
+        let blank = Decision {
+            reason: NoReason::Cost,
+            detail: " ".into(),
+            date: "2026-12-03".into(),
+        };
+        assert!(ledger
+            .apply(
+                "renumber-ids",
+                &Patch {
+                    decision: Some(Some(blank)),
+                    ..Patch::default()
+                }
+            )
+            .is_err());
     }
 }

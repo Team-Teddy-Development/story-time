@@ -42,14 +42,30 @@ impl Project {
     }
     fn ok(&self, args: &[&str]) -> String {
         let out = self.story(args);
-        assert!(out.status.success(), "story {args:?} failed: {}{}", text(&out.stdout), text(&out.stderr));
+        assert!(
+            out.status.success(),
+            "story {args:?} failed: {}{}",
+            text(&out.stdout),
+            text(&out.stderr)
+        );
         text(&out.stdout)
     }
     fn json(&self, args: &[&str]) -> Value {
         serde_json::from_str(&self.ok(args)).unwrap()
     }
     fn record(&self, task: &str, date: &str, context: &str) -> Value {
-        self.json(&["toil", "record", task, "--evidence", URL, "--date", date, "--context", context, "--json"])
+        self.json(&[
+            "toil",
+            "record",
+            task,
+            "--evidence",
+            URL,
+            "--date",
+            date,
+            "--context",
+            context,
+            "--json",
+        ])
     }
     fn read(&self, path: &str) -> String {
         fs::read_to_string(self.0.join(path)).unwrap()
@@ -66,7 +82,10 @@ impl Project {
         let toil = all.as_array().unwrap().iter().find(|e| e["id"] == "toil");
         let rules = toil
             .map(|t| {
-                t["findings"].as_array().unwrap().iter()
+                t["findings"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
                     .map(|f| (f["rule"].as_str().unwrap().to_owned(), f["task"].clone()))
                     .collect()
             })
@@ -90,13 +109,23 @@ fn ac1_recording_twice_on_the_same_day_and_context_keeps_one_occurrence() {
     let shown = p.json(&["toil", "show", "renumber-ids", "--json"]);
     assert_eq!(shown["task"]["occurrences"].as_array().unwrap().len(), 1);
     assert_eq!(shown["task"]["occurrences"][0]["evidence"], URL);
-    assert!(p.read("backlog/toil.toml").contains("id = \"renumber-ids\""));
+    assert!(p
+        .read("backlog/toil.toml")
+        .contains("id = \"renumber-ids\""));
 }
 
 #[test]
 fn a_dry_run_reports_without_writing() {
     let p = Project::plain();
-    let out = p.json(&["toil", "record", "renumber-ids", "--evidence", URL, "--dry-run", "--json"]);
+    let out = p.json(&[
+        "toil",
+        "record",
+        "renumber-ids",
+        "--evidence",
+        URL,
+        "--dry-run",
+        "--json",
+    ]);
     assert_eq!(out["recorded"], "new-row");
     assert_eq!(out["dryRun"], true);
     assert!(!p.0.join("backlog/toil.toml").exists());
@@ -108,7 +137,11 @@ fn record_needs_evidence() {
     let p = Project::plain();
     let out = p.story(&["toil", "record", "renumber-ids"]);
     assert_eq!(out.status.code(), Some(2));
-    assert!(text(&out.stderr).contains("--evidence"), "{}", text(&out.stderr));
+    assert!(
+        text(&out.stderr).contains("--evidence"),
+        "{}",
+        text(&out.stderr)
+    );
 }
 
 #[test]
@@ -120,14 +153,35 @@ fn ac2_the_third_occurrence_requires_a_spike_until_one_is_linked_or_declined() {
     let third = p.record("renumber-ids", "2026-12-03", "a");
     assert_eq!(third["needsSpike"], true);
     let (code, rules) = p.toil_lint();
-    assert_eq!((code, rules), (1, vec![("toil.spike".to_owned(), Value::from("renumber-ids"))]));
+    assert_eq!(
+        (code, rules),
+        (
+            1,
+            vec![("toil.spike".to_owned(), Value::from("renumber-ids"))]
+        )
+    );
     let human = text(&p.story(&["lint"]).stdout);
-    assert!(human.contains("toil.spike") && human.contains("renumber-ids"), "{human}");
+    assert!(
+        human.contains("toil.spike") && human.contains("renumber-ids"),
+        "{human}"
+    );
 
-    p.ok(&["toil", "set", "renumber-ids", "--no", "judgment", "--reason", "each collision needs a reviewer"]);
+    p.ok(&[
+        "toil",
+        "set",
+        "renumber-ids",
+        "--no",
+        "judgment",
+        "--reason",
+        "each collision needs a reviewer",
+    ]);
     assert_eq!(p.toil_lint(), (0, vec![]));
     p.ok(&["toil", "set", "renumber-ids", "--no", "none"]);
-    assert_eq!(p.toil_lint().1.len(), 1, "the no stopped holding, so the spike is due again");
+    assert_eq!(
+        p.toil_lint().1.len(),
+        1,
+        "the no stopped holding, so the spike is due again"
+    );
     p.ok(&["toil", "set", "renumber-ids", "--spike", "ST-009"]);
     assert_eq!(p.toil_lint(), (0, vec![]));
 }
@@ -142,28 +196,68 @@ fn ac3_a_spike_for_a_toil_row_is_prefilled_and_written_back() {
     let id = created["id"].as_str().unwrap().to_owned();
     assert_eq!(created["toil"], "renumber-ids");
     let question = created["sections"]["Question"].as_str().unwrap();
-    assert!(question.starts_with("Could") && question.contains("should it be?"), "{question}");
+    assert!(
+        question.starts_with("Could") && question.contains("should it be?"),
+        "{question}"
+    );
     let exits = created["sections"]["Exit Criteria"].as_str().unwrap();
-    assert_eq!(exits.lines().filter(|l| l.starts_with("- [ ] Given")).count(), 2, "{exits}");
-    assert!(created["sections"]["Trust Pyramid"].as_str().unwrap().contains("**What**"));
+    assert_eq!(
+        exits
+            .lines()
+            .filter(|l| l.starts_with("- [ ] Given"))
+            .count(),
+        2,
+        "{exits}"
+    );
+    assert!(created["sections"]["Trust Pyramid"]
+        .as_str()
+        .unwrap()
+        .contains("**What**"));
     let shown = p.json(&["toil", "show", "renumber-ids", "--json"]);
     assert_eq!(shown["task"]["spike"], Value::from(id.clone()));
     assert_eq!(p.toil_lint(), (0, vec![]));
 
     let again = p.json(&["new", "--type", "spike", "--toil", "renumber-ids", "--json"]);
-    assert_eq!(again["id"], Value::from(id.clone()), "an open spike is reused, not filed twice");
-    assert_eq!(fs::read_dir(p.0.join("backlog")).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with("ST-")).count(), 1);
+    assert_eq!(
+        again["id"],
+        Value::from(id.clone()),
+        "an open spike is reused, not filed twice"
+    );
+    let human = p.ok(&["new", "--type", "spike", "--toil", "renumber-ids"]);
+    assert_eq!(
+        human,
+        format!("{id} is already the open spike for the toil row renumber-ids.\n")
+    );
+    assert_eq!(
+        fs::read_dir(p.0.join("backlog"))
+            .unwrap()
+            .filter(|e| e
+                .as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with("ST-"))
+            .count(),
+        1
+    );
 }
 
 #[test]
 fn a_toil_spike_is_accepted_only_once_the_row_names_its_outcome() {
     let p = Project::plain();
     p.record("renumber-ids", "2026-12-01", "a");
-    let id = p.json(&["new", "--type", "spike", "--toil", "renumber-ids", "--json"])["id"].as_str().unwrap().to_owned();
+    let id = p.json(&["new", "--type", "spike", "--toil", "renumber-ids", "--json"])["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     p.ok(&["set", &id, "status=in-progress"]);
     let refused = p.story(&["set", &id, "status=done"]);
     assert!(!refused.status.success());
-    assert!(text(&refused.stderr).contains("story toil set renumber-ids --story"), "{}", text(&refused.stderr));
+    assert!(
+        text(&refused.stderr).contains("story toil set renumber-ids --story"),
+        "{}",
+        text(&refused.stderr)
+    );
     p.ok(&["toil", "set", "renumber-ids", "--story", "ST-777"]);
     p.ok(&["set", &id, "status=done"]);
 }
@@ -172,9 +266,29 @@ fn a_toil_spike_is_accepted_only_once_the_row_names_its_outcome() {
 fn ac4_a_closed_row_whose_playbook_exists_is_reported() {
     let p = Project::plain();
     p.record("re-register", "2026-12-01", "a");
-    p.write("docs/playbooks/re-register.md", "Until re-register is automated, run the generator.\n");
-    p.ok(&["toil", "set", "re-register", "--playbook", "docs/playbooks/re-register.md", "--status", "closed"]);
-    assert_eq!(p.toil_lint(), (1, vec![("toil.closed-with-playbook".to_owned(), Value::from("re-register"))]));
+    p.write(
+        "docs/playbooks/re-register.md",
+        "Until re-register is automated, run the generator.\n",
+    );
+    p.ok(&[
+        "toil",
+        "set",
+        "re-register",
+        "--playbook",
+        "docs/playbooks/re-register.md",
+        "--status",
+        "closed",
+    ]);
+    assert_eq!(
+        p.toil_lint(),
+        (
+            1,
+            vec![(
+                "toil.closed-with-playbook".to_owned(),
+                Value::from("re-register")
+            )]
+        )
+    );
     fs::remove_file(p.0.join("docs/playbooks/re-register.md")).unwrap();
     assert_eq!(p.toil_lint(), (0, vec![]));
 }
@@ -186,7 +300,10 @@ fn ac5_a_playbook_naming_no_row_or_story_is_an_orphan() {
     p.write("ops/runbooks/known.md", "Deleted by ST-001.\n");
     p.write("backlog/ST-001.md", "---\nid: ST-001\ntitle: Known\nstatus: draft\ntype: story\n---\n\n## Story\nAs a dev, I want x, so that y.\n");
     let (code, rules) = p.toil_lint();
-    assert_eq!((code, rules), (1, vec![("toil.orphan-playbook".to_owned(), Value::Null)]));
+    assert_eq!(
+        (code, rules),
+        (1, vec![("toil.orphan-playbook".to_owned(), Value::Null)])
+    );
 }
 
 #[test]
@@ -197,7 +314,10 @@ fn ac6_the_threshold_comes_from_settings() {
     }
     assert_eq!(p.toil_lint(), (0, vec![]));
     p.record("renumber-ids", "2026-12-05", "a");
-    assert_eq!(p.toil_lint().1, vec![("toil.spike".to_owned(), Value::from("renumber-ids"))]);
+    assert_eq!(
+        p.toil_lint().1,
+        vec![("toil.spike".to_owned(), Value::from("renumber-ids"))]
+    );
 }
 
 #[test]
@@ -206,7 +326,13 @@ fn the_spike_finding_can_be_a_warning() {
     for day in 1..=3 {
         p.record("renumber-ids", &format!("2026-12-0{day}"), "a");
     }
-    assert_eq!(p.toil_lint(), (0, vec![("toil.spike".to_owned(), Value::from("renumber-ids"))]));
+    assert_eq!(
+        p.toil_lint(),
+        (
+            0,
+            vec![("toil.spike".to_owned(), Value::from("renumber-ids"))]
+        )
+    );
 }
 
 #[test]
@@ -214,9 +340,15 @@ fn ac7_a_hand_edited_table_fails_until_it_is_rendered_again() {
     let p = Project::plain();
     p.record("renumber-ids", "2026-12-01", "a");
     let table = p.read("backlog/toil.md");
-    assert!(table.contains("Do not edit by hand") && table.contains("| renumber-ids |"), "{table}");
+    assert!(
+        table.contains("Do not edit by hand") && table.contains("| renumber-ids |"),
+        "{table}"
+    );
     p.write("backlog/toil.md", &table.replace("| 1 |", "| 0 |"));
-    assert_eq!(p.toil_lint(), (1, vec![("toil.table-drift".to_owned(), Value::Null)]));
+    assert_eq!(
+        p.toil_lint(),
+        (1, vec![("toil.table-drift".to_owned(), Value::Null)])
+    );
     p.ok(&["toil", "render"]);
     assert_eq!(p.read("backlog/toil.md"), table);
     assert_eq!(p.toil_lint(), (0, vec![]));
@@ -231,7 +363,12 @@ fn list_sorts_by_count_and_says_how_much_is_still_prose() {
     }
     p.ok(&["toil", "set", "flip-status", "--layer", "what"]);
     let listed = p.json(&["toil", "list", "--json"]);
-    let ids: Vec<&str> = listed["tasks"].as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap()).collect();
+    let ids: Vec<&str> = listed["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["id"].as_str().unwrap())
+        .collect();
     assert_eq!(ids, ["renumber-ids", "flip-status"]);
     assert_eq!(listed["summary"]["prose"], 1);
     assert_eq!(listed["summary"]["layers"]["what"], 1);
@@ -244,8 +381,13 @@ fn invalid_toil_settings_are_refused() {
     let p = Project::new(r#"{"prefix": "ST", "toil": {"threshold": 0}}"#);
     let out = p.story(&["toil", "list"]);
     assert!(!out.status.success());
-    assert!(text(&out.stderr).contains("toil.threshold"), "{}", text(&out.stderr));
-    let config = Project::new(r#"{"prefix": "ST", "toil": {"threshold": 4}}"#).json(&["config", "--json"]);
+    assert!(
+        text(&out.stderr).contains("toil.threshold"),
+        "{}",
+        text(&out.stderr)
+    );
+    let config =
+        Project::new(r#"{"prefix": "ST", "toil": {"threshold": 4}}"#).json(&["config", "--json"]);
     assert_eq!(config["toil"]["threshold"], 4);
 }
 

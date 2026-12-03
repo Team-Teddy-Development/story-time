@@ -49,8 +49,8 @@ pub mod story;
 mod story_images;
 mod sync_merge;
 pub mod table;
-mod toml_subset;
 pub mod toil;
+mod toml_subset;
 
 use chrono::Utc;
 use gateway::{Gateway, Remote};

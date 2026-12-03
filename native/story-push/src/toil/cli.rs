@@ -1,10 +1,10 @@
 //! `story toil record|list|show|set|render`.
 
 use super::{
-    ledger::{Decision, Layer, NoReason, Occurrence, Patch, Recorded, Status},
+    ledger::{Occurrence, Recorded},
     project, render,
     repository::LedgerRepository,
-    view,
+    service, view,
 };
 use crate::{
     adoption_apply,
@@ -52,7 +52,10 @@ pub fn run(args: &[String]) -> Result<String, Failure> {
             let _lock = adoption_apply::lock_for_write(&root)?;
             let ledger = project::ledger(&repo)?;
             repo.save(&ledger)?;
-            Ok(format!("{} rendered from {}.\n", repo.settings.table, repo.settings.ledger))
+            Ok(format!(
+                "{} rendered from {}.\n",
+                repo.settings.table, repo.settings.ledger
+            ))
         }
         other => Err(usage(&format!("Unknown toil command \"{other}\"."))),
     }
@@ -89,9 +92,9 @@ fn record(
     repo: &super::repository::FileLedgerRepository,
 ) -> Result<String, Failure> {
     let id = task_id(flags)?;
-    let evidence = flags
-        .value("evidence")
-        .ok_or_else(|| usage("story toil record needs --evidence <link>: the work done by hand."))?;
+    let evidence = flags.value("evidence").ok_or_else(|| {
+        usage("story toil record needs --evidence <link>: the work done by hand.")
+    })?;
     let occurrence = Occurrence {
         date: flags.value("date").map_or_else(today, str::to_owned),
         context: flags
@@ -100,13 +103,22 @@ fn record(
         evidence: evidence.to_owned(),
     };
     let dry_run = flags.has("dry-run");
-    let _lock = if dry_run { None } else { adoption_apply::lock_for_write(root)? };
-    let mut ledger = project::ledger(repo)?;
-    let outcome = ledger.record(id, flags.value("description"), occurrence.clone())?;
-    if !dry_run && outcome != Recorded::AlreadyRecorded {
-        repo.save(&ledger)?;
-    }
-    let task = ledger.get(id).expect("recorded row");
+    let _lock = if dry_run {
+        None
+    } else {
+        adoption_apply::lock_for_write(root)?
+    };
+    let service::RecordOutcome {
+        recorded: outcome,
+        task,
+    } = service::record(
+        repo,
+        id,
+        flags.value("description"),
+        occurrence.clone(),
+        dry_run,
+    )?;
+    let task = &task;
     let needs_spike = view::needs_spike(task, &repo.settings);
     if flags.has("json") {
         return Ok(pretty(&json!({
@@ -117,9 +129,13 @@ fn record(
             "task": view::task(task, &repo.settings),
         })));
     }
-    let prefix = if dry_run { "Dry run: would record" } else { "Recorded" };
+    let prefix = if dry_run {
+        "Dry run: would record"
+    } else {
+        "Recorded"
+    };
     let mut out = match outcome {
-        Recorded::AlreadyRecorded => format!(
+        Recorded::SameSitting => format!(
             "{id} was already recorded on {} in {}; nothing changed ({} of {}).\n",
             occurrence.date,
             occurrence.context,
@@ -164,7 +180,11 @@ fn list(
     }
     let mut out = format!("{}\n\n", render::prose_summary(&ledger));
     for task in render::by_count(&ledger) {
-        let flag = if view::needs_spike(task, &repo.settings) { "  needs a spike" } else { "" };
+        let flag = if view::needs_spike(task, &repo.settings) {
+            "  needs a spike"
+        } else {
+            ""
+        };
         out.push_str(&format!(
             "{:>3}  {:<11} {:<7} {:<24} {}{flag}\n",
             task.count(),
@@ -206,10 +226,17 @@ fn show(flags: &Flags, repo: &super::repository::FileLedgerRepository) -> Result
         }
     }
     if let Some(d) = &task.decision {
-        out.push_str(&format!("  no ({}, {}): {}\n", d.reason.name(), d.date, d.detail));
+        out.push_str(&format!(
+            "  no ({}, {}): {}\n",
+            d.reason.name(),
+            d.date,
+            d.detail
+        ));
     }
     if view::needs_spike(task, &repo.settings) {
-        out.push_str(&format!("  needs a spike: story new --type spike --toil {id}\n"));
+        out.push_str(&format!(
+            "  needs a spike: story new --type spike --toil {id}\n"
+        ));
     }
     for o in &task.occurrences {
         out.push_str(&format!("  - {} {} {}\n", o.date, o.context, o.evidence));
@@ -223,40 +250,28 @@ fn set(
     repo: &super::repository::FileLedgerRepository,
 ) -> Result<String, Failure> {
     let id = task_id(flags)?;
-    let link = |key: &str| flags.value(key).map(|v| Some(v.to_owned()).filter(|v| !v.is_empty()));
-    let decision = match (flags.value("no"), flags.value("reason")) {
-        (None, None) => None,
-        (None, Some(_)) => return Err(usage("--reason goes with --no ending|judgment|cost.")),
-        (Some("none"), _) => Some(None),
-        (Some(reason), detail) => Some(Some(Decision {
-            reason: NoReason::parse(reason)?,
-            detail: detail
-                .ok_or_else(|| usage("A recorded no needs --reason TEXT."))?
-                .to_owned(),
-            date: flags.value("date").map_or_else(today, str::to_owned),
-        })),
-    };
-    let patch = Patch {
-        description: flags.value("description").map(str::to_owned),
-        layer: flags.value("layer").map(Layer::parse).transpose()?,
-        status: flags.value("status").map(Status::parse).transpose()?,
-        spike: link("spike"),
-        story: link("story"),
-        check: link("check"),
-        playbook: link("playbook"),
-        decision,
-    };
-    if patch == Patch::default() {
-        return Err(usage("story toil set needs at least one change."));
-    }
+    let date = flags.value("date").map_or_else(today, str::to_owned);
+    let patch = service::patch(&service::PatchInput {
+        description: flags.value("description"),
+        layer: flags.value("layer"),
+        status: flags.value("status"),
+        spike: flags.value("spike"),
+        story: flags.value("story"),
+        check: flags.value("check"),
+        playbook: flags.value("playbook"),
+        no: flags.value("no"),
+        reason: flags.value("reason"),
+        date: &date,
+    })
+    .map_err(|m| usage(&m))?;
     let dry_run = flags.has("dry-run");
-    let _lock = if dry_run { None } else { adoption_apply::lock_for_write(root)? };
-    let mut ledger = project::ledger(repo)?;
-    let changed = ledger.apply(id, &patch)?;
-    if changed && !dry_run {
-        repo.save(&ledger)?;
-    }
-    let task = ledger.get(id).expect("patched row");
+    let _lock = if dry_run {
+        None
+    } else {
+        adoption_apply::lock_for_write(root)?
+    };
+    let (changed, task) = service::set(repo, id, &patch, dry_run)?;
+    let task = &task;
     if flags.has("json") {
         return Ok(pretty(&json!({
             "changed": changed,

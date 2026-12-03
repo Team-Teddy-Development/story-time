@@ -362,7 +362,9 @@ fn read_tools_match_their_output_schemas_and_agree_with_the_cli() {
             "story_velocity",
             "story_burndown",
             "story_forecast",
-            "story_pr_plan"
+            "story_pr_plan",
+            "story_toil_list",
+            "story_toil_show"
         ]
     );
 
@@ -590,7 +592,7 @@ fn modern_and_legacy_clients_both_work_and_version_faults_use_their_codes() {
     );
     let tools = modern.modern("tools/list", json!({}));
     assert_eq!(tools["result"]["resultType"], "complete");
-    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 9);
+    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 11);
     assert!(tools["result"].get("nextCursor").is_none());
     for tool in tools["result"]["tools"].as_array().unwrap() {
         assert_eq!(
@@ -651,7 +653,7 @@ fn modern_and_legacy_clients_both_work_and_version_faults_use_their_codes() {
     assert_eq!(init["result"]["serverInfo"]["name"], "story-time");
     legacy.notify(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
     let tools = legacy.send(&request("tools/list", json!({})));
-    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 9);
+    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 11);
     assert!(tools["result"].get("resultType").is_none());
     let called = legacy.send(&request(
         "tools/call",
@@ -1007,7 +1009,7 @@ fn story_lint_reads_an_outside_machine_the_same_whether_it_exists() {
     server.finish();
 }
 
-const READ_TOOLS: [&str; 9] = [
+const READ_TOOLS: [&str; 11] = [
     "story_config",
     "story_list",
     "story_show",
@@ -1017,6 +1019,8 @@ const READ_TOOLS: [&str; 9] = [
     "story_burndown",
     "story_forecast",
     "story_pr_plan",
+    "story_toil_list",
+    "story_toil_show",
 ];
 
 fn tool_names(server: &mut Server) -> Vec<String> {
@@ -1078,7 +1082,7 @@ fn without_write_no_write_tool_is_listed_and_a_write_call_is_an_unknown_tool() {
     assert_eq!(
         names,
         [
-            READ_TOOLS.as_slice(),
+            &READ_TOOLS[..9],
             &[
                 "story_update",
                 "story_accept",
@@ -1088,7 +1092,9 @@ fn without_write_no_write_tool_is_listed_and_a_write_call_is_an_unknown_tool() {
                 "story_mark_blocked",
                 "story_propose_unblocks",
                 "story_clear_blocked",
-            ]
+            ],
+            &READ_TOOLS[9..],
+            &["story_toil_record", "story_toil_set"],
         ]
         .concat()
     );

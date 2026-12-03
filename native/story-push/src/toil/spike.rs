@@ -63,7 +63,9 @@ pub(crate) fn open_spike(
 ) -> Result<Opened, String> {
     let mut current = ledger.load()?.unwrap_or_default();
     let task = current.get(task_id).ok_or_else(|| {
-        format!("No toil row {task_id}. Record it first: story toil record {task_id} --evidence <URL>")
+        format!(
+            "No toil row {task_id}. Record it first: story toil record {task_id} --evidence <URL>"
+        )
     })?;
     if let Some(spike) = &task.spike {
         if tracker.is_open(spike)? {
@@ -79,7 +81,9 @@ pub(crate) fn open_spike(
             Ok(()) => format!("{id} was removed again"),
             Err(e) => format!("{id} could not be removed ({e}); delete it by hand"),
         };
-        return Err(format!("Could not link spike {id} on the toil row {task_id}: {error}. {undone}."));
+        return Err(format!(
+            "Could not link spike {id} on the toil row {task_id}: {error}. {undone}."
+        ));
     }
     Ok(Opened::Created(id))
 }
@@ -134,7 +138,15 @@ mod tests {
         let mut ledger = Ledger::default();
         for day in 1..=3 {
             ledger
-                .record("renumber-ids", Some("Renumber colliding story ids"), Occurrence { date: format!("2026-12-0{day}"), context: "x".into(), evidence: "https://example.com".into() })
+                .record(
+                    "renumber-ids",
+                    Some("Renumber colliding story ids"),
+                    Occurrence {
+                        date: format!("2026-12-0{day}"),
+                        context: "x".into(),
+                        evidence: "https://example.com".into(),
+                    },
+                )
                 .unwrap();
         }
         ledger
@@ -147,13 +159,30 @@ mod tests {
         assert_eq!(draft.title, "Spike: remove or keep the toil renumber-ids");
         assert!(draft.question.contains("Could"), "{}", draft.question);
         assert!(draft.question.contains("should"), "{}", draft.question);
-        assert!(draft.question.contains("Renumber colliding story ids"), "{}", draft.question);
+        assert!(
+            draft.question.contains("Renumber colliding story ids"),
+            "{}",
+            draft.question
+        );
         assert!(draft.question.contains("3 times"), "{}", draft.question);
         assert_eq!(draft.exit_criteria.len(), 2);
-        assert!(draft.exit_criteria[0].starts_with("Given") && draft.exit_criteria[0].contains("--story"), "{:?}", draft.exit_criteria);
-        assert!(draft.exit_criteria[1].contains("--no") && draft.exit_criteria[1].contains("ending, judgment or cost"), "{:?}", draft.exit_criteria);
+        assert!(
+            draft.exit_criteria[0].starts_with("Given")
+                && draft.exit_criteria[0].contains("--story"),
+            "{:?}",
+            draft.exit_criteria
+        );
+        assert!(
+            draft.exit_criteria[1].contains("--no")
+                && draft.exit_criteria[1].contains("ending, judgment or cost"),
+            "{:?}",
+            draft.exit_criteria
+        );
         for layer in ["What", "Must", "Prove", "Why", "How"] {
-            assert!(PYRAMID.contains(&format!("**{layer}**")), "{layer} missing from the pyramid");
+            assert!(
+                PYRAMID.contains(&format!("**{layer}**")),
+                "{layer} missing from the pyramid"
+            );
         }
     }
 
@@ -161,9 +190,15 @@ mod tests {
     fn opening_a_spike_files_it_and_links_it_on_the_row() {
         let ledger = InMemoryLedgerRepository::with(habit());
         let tracker = FakeTracker::default();
-        assert_eq!(open_spike(&ledger, &tracker, "renumber-ids"), Ok(Opened::Created("ST-900".into())));
+        assert_eq!(
+            open_spike(&ledger, &tracker, "renumber-ids"),
+            Ok(Opened::Created("ST-900".into()))
+        );
         let saved = ledger.ledger.borrow().clone().unwrap();
-        assert_eq!(saved.get("renumber-ids").unwrap().spike.as_deref(), Some("ST-900"));
+        assert_eq!(
+            saved.get("renumber-ids").unwrap().spike.as_deref(),
+            Some("ST-900")
+        );
         assert_eq!(tracker.filed.borrow()[0].1.toil, "renumber-ids");
     }
 
@@ -172,7 +207,10 @@ mod tests {
         let ledger = InMemoryLedgerRepository::with(habit());
         let tracker = FakeTracker::default();
         open_spike(&ledger, &tracker, "renumber-ids").unwrap();
-        assert_eq!(open_spike(&ledger, &tracker, "renumber-ids"), Ok(Opened::Existing("ST-900".into())));
+        assert_eq!(
+            open_spike(&ledger, &tracker, "renumber-ids"),
+            Ok(Opened::Existing("ST-900".into()))
+        );
         assert_eq!(tracker.filed.borrow().len(), 1);
         assert_eq!(ledger.saves.get(), 1);
     }
@@ -183,7 +221,10 @@ mod tests {
         let tracker = FakeTracker::default();
         open_spike(&ledger, &tracker, "renumber-ids").unwrap();
         tracker.open.borrow_mut().clear();
-        assert_eq!(open_spike(&ledger, &tracker, "renumber-ids"), Ok(Opened::Created("ST-901".into())));
+        assert_eq!(
+            open_spike(&ledger, &tracker, "renumber-ids"),
+            Ok(Opened::Created("ST-901".into()))
+        );
     }
 
     #[test]
@@ -192,9 +233,22 @@ mod tests {
         ledger.fail_saves.set(true);
         let tracker = FakeTracker::default();
         let error = open_spike(&ledger, &tracker, "renumber-ids").unwrap_err();
-        assert!(error.contains("disk full") && error.contains("ST-900"), "{error}");
+        assert!(
+            error.contains("disk full") && error.contains("ST-900"),
+            "{error}"
+        );
         assert_eq!(*tracker.discarded.borrow(), ["ST-900"]);
-        assert_eq!(ledger.ledger.borrow().as_ref().unwrap().get("renumber-ids").unwrap().spike, None);
+        assert_eq!(
+            ledger
+                .ledger
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .get("renumber-ids")
+                .unwrap()
+                .spike,
+            None
+        );
     }
 
     #[test]
@@ -210,12 +264,21 @@ mod tests {
     fn accepting_needs_the_removing_story_or_a_recorded_no() {
         let mut row = habit().get("renumber-ids").unwrap().clone();
         let error = accept_gate(Some(&row), "ST-900", "renumber-ids").unwrap_err();
-        assert!(error.contains("ST-900") && error.contains("--story") && error.contains("--no"), "{error}");
-        assert!(accept_gate(None, "ST-900", "renumber-ids").unwrap_err().contains("no toil row"));
+        assert!(
+            error.contains("ST-900") && error.contains("--story") && error.contains("--no"),
+            "{error}"
+        );
+        assert!(accept_gate(None, "ST-900", "renumber-ids")
+            .unwrap_err()
+            .contains("no toil row"));
         row.story = Some("ST-950".into());
         assert_eq!(accept_gate(Some(&row), "ST-900", "renumber-ids"), Ok(()));
         row.story = None;
-        row.decision = Some(Decision { reason: NoReason::Ending, detail: "repo retires in Q1".into(), date: "2026-12-03".into() });
+        row.decision = Some(Decision {
+            reason: NoReason::Ending,
+            detail: "repo retires in Q1".into(),
+            date: "2026-12-03".into(),
+        });
         assert_eq!(accept_gate(Some(&row), "ST-900", "renumber-ids"), Ok(()));
     }
 }

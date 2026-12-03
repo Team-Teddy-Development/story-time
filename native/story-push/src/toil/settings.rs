@@ -64,14 +64,22 @@ fn relative_inside(path: &str) -> bool {
     let p = std::path::Path::new(path);
     !path.is_empty()
         && p.is_relative()
-        && p.components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir))
+        && p.components().all(|c| {
+            matches!(
+                c,
+                std::path::Component::Normal(_) | std::path::Component::CurDir
+            )
+        })
 }
 
 impl ToilSettings {
     /// From settings that `config::parse` validated.
     pub(crate) fn from_settings(settings: &Value) -> Self {
         let toil = &settings["toil"];
-        let dir = settings["backlogDir"].as_str().unwrap_or("backlog").trim_end_matches('/');
+        let dir = settings["backlogDir"]
+            .as_str()
+            .unwrap_or("backlog")
+            .trim_end_matches('/');
         let path = |key: &str, default: String| toil[key].as_str().map_or(default, str::to_owned);
         Self {
             threshold: toil["threshold"].as_u64().unwrap_or(DEFAULT_THRESHOLD),

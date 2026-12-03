@@ -37,12 +37,16 @@ pub(crate) struct ToilFinding {
     pub(crate) message: String,
 }
 
-
 pub(crate) fn lint(facts: &Facts) -> Vec<ToilFinding> {
     let mut findings = Vec::new();
     for task in &facts.ledger.tasks {
         let mut found = |rule, severity, message: String| {
-            findings.push(ToilFinding { rule, severity, task: Some(task.id.clone()), message })
+            findings.push(ToilFinding {
+                rule,
+                severity,
+                task: Some(task.id.clone()),
+                message,
+            })
         };
         if task.status == Status::Open
             && task.count() as u64 >= facts.settings.threshold
@@ -100,7 +104,12 @@ pub(crate) fn lint(facts: &Facts) -> Vec<ToilFinding> {
             None => Some(format!("{} is missing. Run: story toil render", facts.settings.table)),
         };
         if let Some(message) = message {
-            findings.push(ToilFinding { rule: "toil.table-drift", severity: Severity::Error, task: None, message });
+            findings.push(ToilFinding {
+                rule: "toil.table-drift",
+                severity: Severity::Error,
+                task: None,
+                message,
+            });
         }
     }
     findings
@@ -109,10 +118,21 @@ pub(crate) fn lint(facts: &Facts) -> Vec<ToilFinding> {
 /// A playbook names something when a row links it, or its text names a row id or a story id
 /// as a whole word.
 fn names_something(playbook: &Playbook, facts: &Facts) -> bool {
-    let linked = facts.ledger.tasks.iter().any(|t| t.playbook.as_deref() == Some(playbook.path.as_str()));
+    let linked = facts
+        .ledger
+        .tasks
+        .iter()
+        .any(|t| t.playbook.as_deref() == Some(playbook.path.as_str()));
     linked
-        || facts.ledger.tasks.iter().any(|t| has_word(&playbook.text, &t.id))
-        || facts.story_ids.iter().any(|id| has_word(&playbook.text, id))
+        || facts
+            .ledger
+            .tasks
+            .iter()
+            .any(|t| has_word(&playbook.text, &t.id))
+        || facts
+            .story_ids
+            .iter()
+            .any(|id| has_word(&playbook.text, id))
 }
 
 /// `word` appears in `text` with no letter, digit, `-` or `_` right before or after it.
@@ -136,7 +156,11 @@ mod tests {
     fn row(id: &str, count: usize) -> Task {
         let mut task = Task::new(id, id);
         task.occurrences = (0..count)
-            .map(|i| Occurrence { date: format!("2026-12-{:02}", i + 1), context: "x".into(), evidence: "https://example.com".into() })
+            .map(|i| Occurrence {
+                date: format!("2026-12-{:02}", i + 1),
+                context: "x".into(),
+                evidence: "https://example.com".into(),
+            })
             .collect();
         task
     }
@@ -156,7 +180,13 @@ mod tests {
         run_with(tasks, settings, &[], &|_| false, None)
     }
 
-    fn run_with(tasks: Vec<Task>, settings: &ToilSettings, playbooks: &[Playbook], exists: &dyn Fn(&str) -> bool, table: Option<&str>) -> Vec<ToilFinding> {
+    fn run_with(
+        tasks: Vec<Task>,
+        settings: &ToilSettings,
+        playbooks: &[Playbook],
+        exists: &dyn Fn(&str) -> bool,
+        table: Option<&str>,
+    ) -> Vec<ToilFinding> {
         let ledger = Ledger { tasks };
         let rendered = render::table(&ledger);
         let stories = ["ST-001".to_owned()];
@@ -172,7 +202,10 @@ mod tests {
     }
 
     fn rules(findings: &[ToilFinding]) -> Vec<(&str, Option<&str>)> {
-        findings.iter().map(|f| (f.rule, f.task.as_deref())).collect()
+        findings
+            .iter()
+            .map(|f| (f.rule, f.task.as_deref()))
+            .collect()
     }
 
     #[test]
@@ -181,7 +214,13 @@ mod tests {
         let findings = run(vec![row("renumber-ids", 3)], &settings(3));
         assert_eq!(rules(&findings), [("toil.spike", Some("renumber-ids"))]);
         assert_eq!(findings[0].severity, Severity::Error);
-        assert!(findings[0].message.contains("story new --type spike --toil renumber-ids"), "{}", findings[0].message);
+        assert!(
+            findings[0]
+                .message
+                .contains("story new --type spike --toil renumber-ids"),
+            "{}",
+            findings[0].message
+        );
     }
 
     #[test]
@@ -189,21 +228,31 @@ mod tests {
         let mut spiked = row("renumber-ids", 4);
         spiked.spike = Some("ST-001".into());
         let mut declined = row("flip-status", 4);
-        declined.decision = Some(Decision { reason: NoReason::Judgment, detail: "needs a reviewer".into(), date: "2026-12-03".into() });
+        declined.decision = Some(Decision {
+            reason: NoReason::Judgment,
+            detail: "needs a reviewer".into(),
+            date: "2026-12-03".into(),
+        });
         assert_eq!(rules(&run(vec![spiked, declined], &settings(3))), []);
     }
 
     #[test]
     fn the_threshold_comes_from_settings() {
         assert_eq!(rules(&run(vec![row("a", 4)], &settings(5))), []);
-        assert_eq!(rules(&run(vec![row("a", 5)], &settings(5))), [("toil.spike", Some("a"))]);
+        assert_eq!(
+            rules(&run(vec![row("a", 5)], &settings(5))),
+            [("toil.spike", Some("a"))]
+        );
     }
 
     #[test]
     fn the_spike_finding_can_be_a_warning() {
         let mut lenient = settings(3);
         lenient.spike_severity = Severity::Warning;
-        assert_eq!(run(vec![row("a", 3)], &lenient)[0].severity, Severity::Warning);
+        assert_eq!(
+            run(vec![row("a", 3)], &lenient)[0].severity,
+            Severity::Warning
+        );
     }
 
     #[test]
@@ -213,23 +262,51 @@ mod tests {
         closed.playbook = Some("docs/playbooks/re-register.md".into());
         let exists = |p: &str| p == "docs/playbooks/re-register.md";
         let found = run_with(vec![closed.clone()], &settings(3), &[], &exists, None);
-        assert_eq!(rules(&found), [("toil.closed-with-playbook", Some("re-register"))]);
+        assert_eq!(
+            rules(&found),
+            [("toil.closed-with-playbook", Some("re-register"))]
+        );
         assert_eq!(rules(&run(vec![closed], &settings(3))), []);
     }
 
     #[test]
     fn a_playbook_that_names_no_row_and_no_story_is_an_orphan() {
         let playbooks = [
-            Playbook { path: "docs/playbooks/orphan.md".into(), text: "# Do the thing\nSteps.\n".into() },
-            Playbook { path: "docs/playbooks/row.md".into(), text: "Until renumber-ids is automated:\n".into() },
-            Playbook { path: "docs/playbooks/story.md".into(), text: "Deleted by ST-001.\n".into() },
-            Playbook { path: "docs/playbooks/linked.md".into(), text: "No names here.\n".into() },
-            Playbook { path: "docs/playbooks/prefix.md".into(), text: "renumber-idsx and ST-0011 are other names.\n".into() },
+            Playbook {
+                path: "docs/playbooks/orphan.md".into(),
+                text: "# Do the thing\nSteps.\n".into(),
+            },
+            Playbook {
+                path: "docs/playbooks/row.md".into(),
+                text: "Until renumber-ids is automated:\n".into(),
+            },
+            Playbook {
+                path: "docs/playbooks/story.md".into(),
+                text: "Deleted by ST-001.\n".into(),
+            },
+            Playbook {
+                path: "docs/playbooks/linked.md".into(),
+                text: "No names here.\n".into(),
+            },
+            Playbook {
+                path: "docs/playbooks/prefix.md".into(),
+                text: "renumber-idsx and ST-0011 are other names.\n".into(),
+            },
         ];
         let mut linked = row("flip-status", 1);
         linked.playbook = Some("docs/playbooks/linked.md".into());
-        let found = run_with(vec![row("renumber-ids", 1), linked], &settings(3), &playbooks, &|_| true, None);
-        let orphans: Vec<&str> = found.iter().filter(|f| f.rule == "toil.orphan-playbook").map(|f| f.message.as_str()).collect();
+        let found = run_with(
+            vec![row("renumber-ids", 1), linked],
+            &settings(3),
+            &playbooks,
+            &|_| true,
+            None,
+        );
+        let orphans: Vec<&str> = found
+            .iter()
+            .filter(|f| f.rule == "toil.orphan-playbook")
+            .map(|f| f.message.as_str())
+            .collect();
         assert_eq!(orphans.len(), 2, "{orphans:?}");
         assert!(orphans[0].contains("docs/playbooks/orphan.md"));
         assert!(orphans[1].contains("docs/playbooks/prefix.md"));
@@ -248,20 +325,53 @@ mod tests {
 
     #[test]
     fn a_hand_edited_or_missing_table_fails() {
-        let edited = format!("{}| sneaky | row |\n", render::table(&Ledger { tasks: vec![row("a", 1)] }));
-        let found = run_with(vec![row("a", 1)], &settings(3), &[], &|_| false, Some(&edited));
+        let edited = format!(
+            "{}| sneaky | row |\n",
+            render::table(&Ledger {
+                tasks: vec![row("a", 1)]
+            })
+        );
+        let found = run_with(
+            vec![row("a", 1)],
+            &settings(3),
+            &[],
+            &|_| false,
+            Some(&edited),
+        );
         assert_eq!(rules(&found), [("toil.table-drift", None)]);
-        assert!(found[0].message.contains("story toil render"), "{}", found[0].message);
+        assert!(
+            found[0].message.contains("story toil render"),
+            "{}",
+            found[0].message
+        );
 
-        let ledger = Ledger { tasks: vec![row("a", 1)] };
-        let missing = lint(&Facts { ledger: &ledger, settings: &settings(3), ledger_present: true, playbooks: &[], exists: &|_| false, table: None, story_ids: &[] });
+        let ledger = Ledger {
+            tasks: vec![row("a", 1)],
+        };
+        let missing = lint(&Facts {
+            ledger: &ledger,
+            settings: &settings(3),
+            ledger_present: true,
+            playbooks: &[],
+            exists: &|_| false,
+            table: None,
+            story_ids: &[],
+        });
         assert_eq!(rules(&missing), [("toil.table-drift", None)]);
     }
 
     #[test]
     fn a_project_without_a_ledger_or_table_has_no_toil_findings() {
         let empty = Ledger::default();
-        let found = lint(&Facts { ledger: &empty, settings: &settings(3), ledger_present: false, playbooks: &[], exists: &|_| false, table: None, story_ids: &[] });
+        let found = lint(&Facts {
+            ledger: &empty,
+            settings: &settings(3),
+            ledger_present: false,
+            playbooks: &[],
+            exists: &|_| false,
+            table: None,
+            story_ids: &[],
+        });
         assert_eq!(found, []);
     }
 }

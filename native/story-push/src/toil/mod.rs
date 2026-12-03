@@ -14,6 +14,7 @@ pub(crate) mod project;
 pub(crate) mod render;
 pub(crate) mod repository;
 pub(crate) mod rules;
+pub(crate) mod service;
 pub(crate) mod settings;
 pub(crate) mod spike;
 pub(crate) mod view;
