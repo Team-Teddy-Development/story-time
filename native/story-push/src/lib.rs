@@ -47,6 +47,7 @@ pub mod stats;
 mod stories_line;
 pub mod story;
 mod story_images;
+pub mod story_store;
 mod sync_merge;
 pub mod table;
 mod toml_subset;
