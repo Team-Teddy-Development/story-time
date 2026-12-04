@@ -91,6 +91,10 @@ A deploy command that exits with success is not evidence that users have the
 change. Check the target itself.
 A `planned` story does not ship. Move it out of the release or wait for
 **story-accept**.
+After a deploy, run `story released --running <commit> --unaccepted` with the
+commit the target reports. Its `unaccepted` list is code that already runs on
+a story nobody has accepted: hand each one to **story-accept** with the
+production evidence, and never record it as `released` until then.
 
 ### Readiness
 
