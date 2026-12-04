@@ -112,7 +112,7 @@ pub struct Flags {
 }
 impl Flags {
     pub fn parse(args: &[String]) -> Result<Self, Failure> {
-        const BOOLEAN: [&str; 12] = [
+        const BOOLEAN: [&str; 13] = [
             "json",
             "svg",
             "force",
@@ -125,6 +125,7 @@ impl Flags {
             "reassign",
             "sync-fields",
             "write",
+            "unaccepted",
         ];
         let mut positional = Vec::new();
         let mut named: HashMap<String, Vec<Option<String>>> = HashMap::new();
