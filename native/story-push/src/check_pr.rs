@@ -255,6 +255,7 @@ fn evaluate(
     // link does not hide its card's findings (ST-165: every finding is reported), but such a
     // reference never covers a closing keyword, and its issue is not compared with the remote.
     let mut covered = BTreeSet::new();
+    let mut must_close: Vec<(String, u64)> = Vec::new();
     for ((r, card), linked) in refs.iter().zip(resolved).zip(linked) {
         if r.partial {
             continue;
@@ -328,14 +329,18 @@ fn evaluate(
         if passed {
             covered.extend(card.remote);
             covered.extend(r.issue);
+            if let Some(n) = card.remote {
+                must_close.push((card.id.clone(), n));
+            }
         }
     }
     // Rule 4: a closing keyword may target only an issue that an accepted reference covers.
-    for n in stories_line::closing_targets(input.body, input.repo) {
-        if covered.contains(&n) {
+    let closing = stories_line::closing_targets(input.body, input.repo);
+    for n in &closing {
+        if covered.contains(n) {
             continue;
         }
-        match issues.kind(n) {
+        match issues.kind(*n) {
             Ok(IssueKind::Story) => add(
                 &mut findings,
                 4,
@@ -349,6 +354,24 @@ fn evaluate(
                 format!("#{n}"),
                 format!("#{n}: issue lookup failed"),
             ),
+        }
+    }
+    // Rule 5 (ST-249): every accepted reference with a remote must be named by a closing
+    // keyword so GitHub closes the tracker issue the moment the PR merges. sync-merge stays
+    // the backstop when a keyword is missing.
+    if !input.sync_off {
+        for (id, n) in &must_close {
+            if closing.contains(n) {
+                continue;
+            }
+            add(
+                &mut findings,
+                5,
+                id.clone(),
+                format!(
+                    "{id} is done with remote {n}; add Closes #{n} so the tracker closes on merge"
+                ),
+            );
         }
     }
     (refs, findings)
@@ -579,6 +602,20 @@ mod tests {
         assert!(check("Stories: ST-001 (#5)\nCloses #5", cards).is_empty());
     }
 
+    // ST-249: a done accept reference must carry Closes #N so GitHub closes on merge.
+    #[test]
+    fn a_done_card_without_a_closing_keyword_is_a_finding() {
+        let cards = vec![card("ST-001", "done", Some(5), &[true, true])];
+        assert_eq!(
+            check("Stories: ST-001 (#5)", cards),
+            vec![(
+                5,
+                "ST-001 is done with remote 5; add Closes #5 so the tracker closes on merge"
+                    .into()
+            )]
+        );
+    }
+
     #[test]
     fn an_unaccepted_card_gives_one_rule_2_finding_in_the_cuj_text() {
         let cards = vec![card(
@@ -608,13 +645,17 @@ mod tests {
     #[test]
     fn keywords_on_non_story_issues_and_pull_requests_pass() {
         let cards = vec![card("ST-001", "done", Some(5), &[true])];
-        assert!(check("Stories: ST-001\nFixes #7\nCloses #8", cards).is_empty());
+        assert!(check(
+            "Stories: ST-001\nCloses #5\nFixes #7\nCloses #8",
+            cards
+        )
+        .is_empty());
     }
 
     #[test]
     fn a_bare_issue_uses_the_card_whose_remote_matches() {
         let cards = vec![card("ST-002", "done", Some(6), &[true])];
-        assert!(check("Stories: #6", cards).is_empty());
+        assert!(check("Stories: #6\nCloses #6", cards).is_empty());
         assert_eq!(
             check("Stories: #5", vec![]),
             vec![(2, "#5: no card has remote 5".into())]
