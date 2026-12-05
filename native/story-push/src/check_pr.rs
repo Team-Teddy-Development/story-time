@@ -610,8 +610,7 @@ mod tests {
             check("Stories: ST-001 (#5)", cards),
             vec![(
                 5,
-                "ST-001 is done with remote 5; add Closes #5 so the tracker closes on merge"
-                    .into()
+                "ST-001 is done with remote 5; add Closes #5 so the tracker closes on merge".into()
             )]
         );
     }
@@ -645,11 +644,7 @@ mod tests {
     #[test]
     fn keywords_on_non_story_issues_and_pull_requests_pass() {
         let cards = vec![card("ST-001", "done", Some(5), &[true])];
-        assert!(check(
-            "Stories: ST-001\nCloses #5\nFixes #7\nCloses #8",
-            cards
-        )
-        .is_empty());
+        assert!(check("Stories: ST-001\nCloses #5\nFixes #7\nCloses #8", cards).is_empty());
     }
 
     #[test]
