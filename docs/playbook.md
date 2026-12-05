@@ -139,7 +139,7 @@ Mandates in a text file are advice. These make them hold.
 
 | Mechanism | Catches |
 |---|---|
-| `story-link` CI check (`story check-pr`), **required** on the default branch | A PR with no `Stories:` line, or one naming an id or issue that is not a story; with `STORY_ACCEPTANCE=fail`, a named story that is not accepted or a closing keyword that no accepted story covers |
+| `story-link` CI check (`story check-pr`), **required** on the default branch | A PR with no `Stories:` line, or one naming an id or issue that is not a story; with `STORY_ACCEPTANCE=fail`, a named story that is not accepted, a closing keyword that no accepted story covers, or an accepted story whose remote has no `Closes #N` (ST-249) |
 | `story-ids` CI check | Two branches (often parallel agents) creating the same new story id |
 | `story-sync` workflow (`story sync-merge`) on each push to the default branch | Issues left open, or out of date, after their stories merge; each named issue gets one merge comment |
 | `story set status=ready` lint gate | Unestimated stories, vague or non-Given/When/Then criteria, orphan spikes, missing design links |
@@ -191,7 +191,7 @@ The check reads the prefix and backlog folder from `.story-time/settings.json`. 
 3. **Link consistency.** That card has a `remote`, and it matches the reference's `(#N)`. Skipped with `sync: off`.
 4. **Closing keywords.** `Closes #N` (and `fix`, `resolve` in any tense, `owner/repo#N`, or an issue URL) may target only an issue that an accepted reference covers, or an issue that is not a story issue.
 
-Rules 2–4 follow the repository variable `STORY_ACCEPTANCE`. Unset or `warn` prints `::warning::` lines and passes; `fail` fails the check. A PR cannot change a repository variable. Start in `warn`. When the check shows no warnings for 7 days, the repository owner sets `STORY_ACCEPTANCE=fail`. The `incident` label exempts rules 2–4.
+Rules 2–5 follow the repository variable `STORY_ACCEPTANCE`. Unset or `warn` prints `::warning::` lines and passes; `fail` fails the check. A PR cannot change a repository variable. Start in `warn`. When the check shows no warnings for 7 days, the repository owner sets `STORY_ACCEPTANCE=fail`. The `incident` label exempts rules 2–5. Rule 5 (ST-249) requires every accepted reference with a remote to carry `Closes #N` so GitHub closes the tracker issue on merge.
 
 Make it a required status check on the default branch (a branch ruleset or branch protection).
 

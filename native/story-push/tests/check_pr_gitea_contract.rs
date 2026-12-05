@@ -252,7 +252,7 @@ fn rule_1_link_findings_match_github() {
     r.issue(8, Issue::PullRequest);
     r.issue(9, Issue::Fails);
     r.issue(404, Issue::Missing);
-    let pass = r.same("Stories: ST-001 (#5)", "fail");
+    let pass = r.same("Stories: ST-001 (#5)\nCloses #5", "fail");
     assert_eq!(pass.status.code(), Some(0));
     assert_eq!(r.gitea_paths(), ["/api/v1/repos/acme/shop/issues/5"]);
     for (body, message) in [

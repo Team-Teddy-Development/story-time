@@ -157,9 +157,25 @@ fn ac1_a_done_card_with_every_box_ticked_passes() {
     let r = Repo::github();
     r.card("backlog", "ST-001", "done", Some(5), TICKED);
     r.issue(5, "story\n");
-    let o = r.check("Stories: ST-001 (#5)", "fail", false);
+    let o = r.check("Stories: ST-001 (#5)\nCloses #5", "fail", false);
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
     assert_eq!(out(&o), "PASS: every declared story reference exists.\n");
+}
+
+#[test]
+fn st249_a_done_card_without_closes_is_a_finding() {
+    let r = Repo::github();
+    r.card("backlog", "ST-001", "done", Some(5), TICKED);
+    r.issue(5, "story\n");
+    let o = r.check("Stories: ST-001 (#5)", "fail", false);
+    assert_eq!(o.status.code(), Some(1), "{}", err(&o));
+    assert!(
+        err(&o).contains(
+            "FAIL: ST-001 is done with remote 5; add Closes #5 so the tracker closes on merge"
+        ),
+        "{}",
+        err(&o)
+    );
 }
 
 #[test]
@@ -224,8 +240,8 @@ fn ac5_closing_keywords_need_a_covering_reference_unless_not_a_story_issue() {
         "Stories: ST-001 (#5)\nCloses #5",
         "Stories: ST-001 (#5)\nFixes: acme/shop#5",
         "Stories: ST-001 (#5)\nResolves https://github.com/acme/shop/issues/5",
-        "Stories: ST-001 (#5)\nFixes #8",
-        "Stories: ST-001 (#5)\nCloses other/repo#7",
+        "Stories: ST-001 (#5)\nCloses #5\nFixes #8",
+        "Stories: ST-001 (#5)\nCloses #5\nCloses other/repo#7",
     ] {
         let o = r.check(body, "fail", false);
         assert_eq!(o.status.code(), Some(0), "{body}: {}", err(&o));
@@ -294,7 +310,7 @@ fn a_bare_issue_uses_the_card_whose_remote_matches() {
     let r = Repo::github();
     r.card("backlog", "ST-002", "done", Some(6), TICKED);
     r.issue(6, "story\n");
-    let o = r.check("Stories: #6", "fail", false);
+    let o = r.check("Stories: #6\nCloses #6", "fail", false);
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
 }
 
@@ -317,7 +333,8 @@ fn the_prefix_and_backlog_dir_come_from_settings() {
         r#"{"tracker":"github","sync":"auto","prefix":"XY","backlogDir":"cards","github":{"repo":"acme/shop"}}"#,
     );
     r.card("cards", "XY-001", "done", Some(5), TICKED);
-    let o = r.check("Stories: XY-001", "fail", false);
+    r.issue(5, "story\n");
+    let o = r.check("Stories: XY-001\nCloses #5", "fail", false);
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
 }
 
@@ -351,7 +368,8 @@ fn issue_lookups_work_when_the_tracker_is_files() {
 fn link_rules_fail_in_every_mode_with_a_fail_prefix() {
     let r = Repo::github();
     r.card("backlog", "ST-001", "done", Some(5), TICKED);
-    let o = r.check("Stories: ST-001", "warn", false);
+    r.issue(5, "story\n");
+    let o = r.check("Stories: ST-001\nCloses #5", "warn", false);
     assert!(o.status.success(), "{}", err(&o));
     assert!(out(&o).contains("PASS:"));
     for body in ["Related ST-001", "Stories: ST-999999999999"] {
