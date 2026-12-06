@@ -444,15 +444,13 @@ fn persona_playbook(s: &Js, ctx: &Context) -> Found {
     let Some(value) = line else {
         return persona_finding(
             ctx,
-            "Persona has no Playbook line. Name an existing playbook path or `derive`."
-                .into(),
+            "Persona has no Playbook line. Name an existing playbook path or `derive`.".into(),
         );
     };
     if value.is_empty() || value.to_ascii_lowercase().contains("todo") {
         return persona_finding(
             ctx,
-            "Persona still has a TODO Playbook. Name an existing path, `derive`, or N/A."
-                .into(),
+            "Persona still has a TODO Playbook. Name an existing path, `derive`, or N/A.".into(),
         );
     }
     none()

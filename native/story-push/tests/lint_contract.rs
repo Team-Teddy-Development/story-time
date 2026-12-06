@@ -686,17 +686,14 @@ fn rules(report: &serde_json::Value) -> Vec<(&str, &str)> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|f| {
-            (
-                f["rule"].as_str().unwrap(),
-                f["severity"].as_str().unwrap(),
-            )
-        })
+        .map(|f| (f["rule"].as_str().unwrap(), f["severity"].as_str().unwrap()))
         .collect()
 }
 
 fn persona_fixture(s: &Sandbox, id: &str, persona: Option<&str>, sections: &[(&str, &str)]) {
-    let persona = persona.map(|p| format!("persona: {p}\n")).unwrap_or_default();
+    let persona = persona
+        .map(|p| format!("persona: {p}\n"))
+        .unwrap_or_default();
     s.story(
         id,
         &format!("title: Agent-verifiable\n{SCORED}\n{persona}"),
@@ -732,7 +729,10 @@ fn persona_playbook_and_ac_verify_warn_on_a_refined_story() {
 #[test]
 fn a_playbook_reference_or_derive_and_verify_on_each_ac_are_ready() {
     for (n, (playbook, second)) in [
-        ("docs/runbooks/export.md", "(test: `cargo test --test export_contract`)"),
+        (
+            "docs/runbooks/export.md",
+            "(test: `cargo test --test export_contract`)",
+        ),
         ("derive", "verify: `cargo test --locked`"),
         ("N/A", "verify: `cargo test --locked`"),
     ]
@@ -759,7 +759,9 @@ fn a_playbook_reference_or_derive_and_verify_on_each_ac_are_ready() {
         let report = native_lint(&s, "ST-001");
         let found = rules(&report);
         assert!(
-            !found.iter().any(|(rule, _)| matches!(*rule, "persona.playbook" | "ac.verify")),
+            !found
+                .iter()
+                .any(|(rule, _)| matches!(*rule, "persona.playbook" | "ac.verify")),
             "case {n}: {report}"
         );
     }
@@ -777,15 +779,14 @@ fn persona_lint_skips_drafts_spikes_and_stories_without_a_persona_field() {
         s.story(
             id,
             &format!("title: Skipped\n{frontmatter}"),
-            &[
-                ("Story", GOOD_STORY),
-                ("Acceptance Criteria", GOOD_AC),
-            ],
+            &[("Story", GOOD_STORY), ("Acceptance Criteria", GOOD_AC)],
         );
         let report = native_lint(&s, id);
         let found = rules(&report);
         assert!(
-            !found.iter().any(|(rule, _)| matches!(*rule, "persona.playbook" | "ac.verify")),
+            !found
+                .iter()
+                .any(|(rule, _)| matches!(*rule, "persona.playbook" | "ac.verify")),
             "{id}: {report}"
         );
     }
@@ -802,10 +803,7 @@ fn definition_of_ready_mentioning_persona_makes_the_new_findings_errors() {
         &s,
         "ST-001",
         Some("billing admin"),
-        &[
-            ("Story", GOOD_STORY),
-            ("Acceptance Criteria", GOOD_AC),
-        ],
+        &[("Story", GOOD_STORY), ("Acceptance Criteria", GOOD_AC)],
     );
     let report = native_lint(&s, "ST-001");
     let found = rules(&report);
