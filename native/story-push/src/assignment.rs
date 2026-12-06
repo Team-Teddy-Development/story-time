@@ -269,11 +269,17 @@ fn reconcile(ledger: &mut Ledger) -> Vec<Value> {
     }
     changes
 }
-fn eligible<'a>(stories: &'a [Js], root: &Path, statuses: &[&str]) -> Result<Vec<&'a Js>, String> {
+fn eligible<'a>(
+    stories: &'a [Js],
+    root: &Path,
+    statuses: &[&str],
+    persona_required: bool,
+) -> Result<Vec<&'a Js>, String> {
     let ranked = rank::ordered_candidates(stories, statuses)?;
     let ctx = lint::Context {
         stories: Some(stories),
         root: Some(root),
+        persona_required,
         ..Default::default()
     };
     let mut result = Vec::new();
@@ -377,12 +383,14 @@ fn reply(
 }
 
 impl Recovery<'_> {
+    #[allow(clippy::too_many_arguments)]
     fn run(
         self,
         root: &Path,
         path: &Path,
         mut ledger: Ledger,
         stories: &[Js],
+        persona_required: bool,
     ) -> Result<(String, u8), Failure> {
         let reserved = ledger.claims.len();
         let result = |reason, claim, code| {
@@ -412,7 +420,7 @@ impl Recovery<'_> {
         if ledger.claims.iter().any(|c| c.owner == self.owner) {
             return result("owner_conflict", None, 1);
         }
-        if !eligible(stories, root, &["ready", "in-progress"])?
+        if !eligible(stories, root, &["ready", "in-progress"], persona_required)?
             .iter()
             .any(|s| s.get("id").string() == self.story)
         {
@@ -529,8 +537,15 @@ pub fn run(args: &[String]) -> Result<(String, u8), Failure> {
         return status::run(lock, &state_dir, &path, ledger, &root);
     }
     let dir = list::backlog_dir(None, &root, &settings)?;
+    let persona_required = lint::persona_required(&settings);
     if let Some(recovery) = recovery {
-        return recovery.run(&root, &path, ledger, &list::stories(&dir, None)?);
+        return recovery.run(
+            &root,
+            &path,
+            ledger,
+            &list::stories(&dir, None)?,
+            persona_required,
+        );
     }
     let before = ledger.clone();
     let stories = if op == "next" {
@@ -607,7 +622,7 @@ pub fn run(args: &[String]) -> Result<(String, u8), Failure> {
                 "owner_conflict"
             } else if c.worktree != root || c.branch != current_branch(&root)? {
                 "recovery_required"
-            } else if !eligible(&stories, &root, &["ready", "in-progress"])?
+            } else if !eligible(&stories, &root, &["ready", "in-progress"], persona_required)?
                 .iter()
                 .any(|s| s.get("id").string() == c.story_id)
             {
@@ -630,7 +645,7 @@ pub fn run(args: &[String]) -> Result<(String, u8), Failure> {
             {
                 reason = "recovery_required";
                 selected = Some(ledger.claims[i].clone());
-            } else if !eligible(&stories, &root, &["ready", "in-progress"])?
+            } else if !eligible(&stories, &root, &["ready", "in-progress"], persona_required)?
                 .iter()
                 .any(|s| s.get("id").string() == ledger.claims[i].story_id)
             {
@@ -650,7 +665,7 @@ pub fn run(args: &[String]) -> Result<(String, u8), Failure> {
                 let id = story.get("id").string();
                 !legacy.contains(&id) && !ledger.claims.iter().any(|c| c.story_id == id)
             };
-            let next = eligible(&stories, &root, &["ready"])?
+            let next = eligible(&stories, &root, &["ready"], persona_required)?
                 .into_iter()
                 .filter(|story| requested_story.is_none_or(|id| id == story.get("id").string()))
                 .find(available);

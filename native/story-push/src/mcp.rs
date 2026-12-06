@@ -1565,6 +1565,7 @@ fn story_lint(server: &Server, args: &Map<String, Value>) -> Result<Value, ToolE
         org: org.as_ref().map(|org| &org.index),
         declared: server.declared(&repo.root.key),
         refined_stale_days: lint::refined_stale_days(&repo.settings),
+        persona_required: lint::persona_required(&repo.settings),
         unmerged: Some(&unmerged),
     };
     let (mut errors, mut warnings) = (0, 0);
@@ -1794,6 +1795,7 @@ fn update_in(server: &Server, repo: &Repo, args: &Map<String, Value>) -> Result<
             &repo.dir,
             &repo.root.path,
             org.as_ref().map(|org| &org.index),
+            lint::persona_required(&repo.settings),
         )
         .map_err(|refusal| match refusal {
             set::Refusal::Immutable(key) => field_error(
