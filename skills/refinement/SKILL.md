@@ -70,6 +70,16 @@ This creates JSON and Markdown together. Exact reviewed hashes of both targets
 are required before replacement. A stale source or conflict requires recapture
 and review; never remove the hash guard to make a stale request pass.
 
+## Japanese delivery models
+
+Canonical definitions live in the home ADRs 0017 to 0029.
+
+- **Ringi** (home 0019). A refinement that reverses an accepted decision or changes a cross-story
+  contract records `consulted:` with each reviewer and the change their objection caused. No
+  execution starts before that record closes.
+- **Ma** (home 0029). A contested refinement records `opened:` and `interval:` before the decision
+  closes. Read the comments that arrive in the interval, then record the decision.
+
 ## Route changes and hand off
 
 Use the **story-edit** skill for individual changes, **acceptance-criteria** skill

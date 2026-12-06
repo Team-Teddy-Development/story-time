@@ -53,6 +53,18 @@ The team decides each action. Use one of these decisions:
 
 A previous action without a decision stays on the list. Do not drop it.
 
+## Japanese delivery models
+
+Canonical definitions live in the home ADRs 0017 to 0029.
+
+- **Hansei-kai** (home 0021). A retrospective is a Hansei-kai. Run it after success as well as
+  failure. Record `## What was missing`. `No problems` is not a complete answer: name the target
+  that was too small, the risk nobody tested, or the question nobody asked.
+- **Kaizen** (home 0025). Each action is small, owned, measured, and revisited. The
+  `story toil` ledger is the Kaizen ledger for repeated manual work.
+- **Wabi-sabi** (home 0027). Not every imperfection needs removal. An action may be `drop` with the
+  reason that keeping the imperfection costs less than removing it. Record the review condition.
+
 ## 3. Propose new actions
 
 Propose at most three actions. Fewer is better. With three or more actions
@@ -72,8 +84,11 @@ is one number a person can check on that date.
 ## 4. Record
 
 Write the record to `docs/retrospectives/<date>.md`. If the file exists, show
-what changes and ask before you overwrite it. Keep the two tables above and a
-list of data gaps with their questions.
+what changes and ask before you overwrite it. Keep the two tables above, a
+`## What was missing` section, and a list of data gaps with their questions.
+The `## What was missing` section names the target that was too small, the risk
+nobody tested, or the question nobody asked. `No problems` is not a complete
+answer, including after a successful sprint.
 
 ## 5. Hand off
 

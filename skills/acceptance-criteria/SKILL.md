@@ -53,6 +53,14 @@ sharper criteria beat exhaustive lists.
 If this produces more than ~8 criteria, the story is probably too big. Offer
 the **story-split** skill and list which criteria would form each child.
 
+## Japanese delivery models
+
+Canonical definitions live in the home ADRs 0017 to 0029.
+
+- **Omotenashi** (home 0022). For a user-facing story, add one criterion for the guest's recovery.
+  Name what the person does when the input is wrong, the network fails, or the state is empty, and
+  what the product does so they do not have to ask. If the story has no user-facing surface, say so.
+
 ## Write and verify
 
 Edit the `## Acceptance Criteria` section of `backlog/<id>.md` directly, then
