@@ -2,6 +2,12 @@ import { TYPES, appendChangelog, today } from '../domain/story.mjs';
 import { assertStoryRepository } from '../ports/story-repository.mjs';
 
 export const STATEMENT_TODO = 'TODO: As a <persona>, I want <goal>, so that <benefit>.';
+export const PERSONA_TODO = [
+  '- Who: TODO: name who to test as (the product user)',
+  '- Sign in as: TODO: role or account, no secrets (or N/A)',
+  '- Playbook: TODO: path to an existing playbook, or derive',
+  '- Success: TODO: the observable outcome for this persona',
+].join('\n');
 
 export async function createStory(repo, input, { prefix = 'ST', date = today() } = {}) {
   assertStoryRepository(repo);
@@ -15,6 +21,7 @@ export async function createStory(repo, input, { prefix = 'ST', date = today() }
     sections['Exit Criteria'] = bullets(input.acceptance) || '- [ ] TODO: decision recorded with evidence';
   } else {
     sections.Story = input.statement ?? STATEMENT_TODO;
+    sections.Persona = PERSONA_TODO;
     const ac = bullets(input.acceptance);
     if (ac) sections['Acceptance Criteria'] = ac;
   }

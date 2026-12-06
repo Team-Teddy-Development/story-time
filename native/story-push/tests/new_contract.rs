@@ -367,6 +367,30 @@ fn every_flag_matches_node() {
 }
 
 #[test]
+fn persona_scaffolds_match_node_for_story_bug_chore_and_spikes_omit_it() {
+    let s = git_backlog();
+    let persona = "- Who: TODO: name who to test as (the product user)\n\
+                   - Sign in as: TODO: role or account, no secrets (or N/A)\n\
+                   - Playbook: TODO: path to an existing playbook, or derive\n\
+                   - Success: TODO: the observable outcome for this persona";
+    for kind in ["story", "bug", "chore"] {
+        let out = s.both_forms(&["--title", "Typed", "--type", kind], &[]);
+        assert!(out.starts_with("ST-013 created: "), "{out}");
+        let text = fs::read_to_string(s.run.join("docs/backlog/ST-013.md")).unwrap();
+        assert!(
+            text.contains(&format!(
+                "## Story\nTODO: As a <persona>, I want <goal>, so that <benefit>.\n\n## Persona\n{persona}\n\n## Changelog"
+            )),
+            "{kind}: {text}"
+        );
+    }
+    let out = s.both_forms(&["--title", "Bare spike", "--type", "spike"], &[]);
+    assert!(out.starts_with("ST-013 created: "), "{out}");
+    let text = fs::read_to_string(s.run.join("docs/backlog/ST-013.md")).unwrap();
+    assert!(!text.contains("## Persona"), "{text}");
+}
+
+#[test]
 fn values_are_quoted_and_numbers_converted_like_node() {
     let s = git_backlog();
     s.both_forms(
