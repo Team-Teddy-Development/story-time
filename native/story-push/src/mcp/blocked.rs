@@ -443,7 +443,7 @@ pub(super) fn clear_in(repo: &Repo, args: &Map<String, Value>) -> Result<Value, 
         let (stories, _) = repo.stories()?;
         let open: Vec<String> = depends_on(&current)
             .into_iter()
-            .filter(|dep| !by_id(&stories, dep).is_some_and(|s| s.get("status").string() == "done"))
+            .filter(|dep| by_id(&stories, dep).is_none_or(|s| s.get("status").string() != "done"))
             .collect();
         if !open.is_empty() {
             return Err(ToolError {

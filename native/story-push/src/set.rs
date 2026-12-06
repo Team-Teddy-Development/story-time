@@ -40,7 +40,7 @@ pub fn run(args: &[String]) -> Result<String, Failure> {
     let dir = list::backlog_dir(flags.value("dir"), &loaded.root, &settings)?;
     let images = story_images::from_paths(&flags.values("image").unwrap_or_default())?;
     let (id, pairs) = match flags.positional.split_first() {
-        Some((id, pairs)) if !id.is_empty() && !(pairs.is_empty() && images.is_empty()) => {
+        Some((id, pairs)) if !(id.is_empty() || pairs.is_empty() && images.is_empty()) => {
             (id, pairs)
         }
         _ => return Err(usage("Usage: story set <id> key=value...".into())),
