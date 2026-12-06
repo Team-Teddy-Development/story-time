@@ -18,6 +18,16 @@ use std::{
 
 const HELP: &str = "Usage: story assignment next --owner RUN --pid PID [--story ID [--fresh-only]]\n       story assignment recover --story ID --previous-owner RUN --previous-process JSON --owner RUN --pid PID\n       story assignment status|reconcile\n       story assignment heartbeat|release --token TOKEN\n\nLocal Linux ownership. All results are JSON. Claims reserve configured WIP\nwithout changing story status. Recovery must resume the recorded worktree.\nLedger: <git-common-dir>/story-assignment/ledger.json\n";
 
+#[cfg(not(target_os = "linux"))]
+fn require_linux() -> Result<(), Failure> {
+    Err("assignment requires local Linux; this host does not provide the Linux process identity contract.".into())
+}
+
+#[cfg(target_os = "linux")]
+fn require_linux() -> Result<(), Failure> {
+    Ok(())
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct ProcessIdentity {
@@ -434,6 +444,7 @@ pub fn run(args: &[String]) -> Result<(String, u8), Failure> {
         return Ok((HELP.into(), 0));
     }
     let op = args[0].as_str();
+    require_linux()?;
     if ![
         "next",
         "recover",
