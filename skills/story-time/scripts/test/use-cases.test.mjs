@@ -28,6 +28,19 @@ test('createStory without a statement leaves a TODO that fails lint', async () =
   assert.match(s.sections.Story, /^TODO/);
 });
 
+test('createStory scaffolds Persona for story, bug and chore, and omits it for a spike', async () => {
+  for (const type of ['story', 'bug', 'chore']) {
+    const s = await createStory(new InMemoryStoryRepository(), { title: 'Something', type });
+    assert.deepEqual(Object.keys(s.sections), ['Story', 'Persona', 'Changelog']);
+    assert.match(s.sections.Persona, /^- Who: TODO:/);
+    assert.match(s.sections.Persona, /^- Sign in as: TODO:.*no secrets/m);
+    assert.match(s.sections.Persona, /^- Playbook: TODO:.*existing playbook.*derive/m);
+    assert.match(s.sections.Persona, /^- Success: TODO:/m);
+  }
+  const spike = await createStory(new InMemoryStoryRepository(), { title: 'Something', type: 'spike' });
+  assert.equal(spike.sections.Persona, undefined);
+});
+
 test('createStory requires a title and a known type', async () => {
   const repo = new InMemoryStoryRepository();
   await assert.rejects(createStory(repo, {}), /title/);

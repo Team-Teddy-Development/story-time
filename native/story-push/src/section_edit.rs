@@ -9,8 +9,9 @@ use crate::{
 
 /// The sections a writer may add or replace. Changelog and Evidence are history: only the
 /// tools that append to them write them.
-pub(crate) const WRITABLE: [&str; 6] = [
+pub(crate) const WRITABLE: [&str; 7] = [
     "Story",
+    "Persona",
     "Acceptance Criteria",
     "Test Plan",
     "Out of Scope",
@@ -19,8 +20,9 @@ pub(crate) const WRITABLE: [&str; 6] = [
 ];
 
 /// Where a new section goes: before the first present section that follows it here.
-const ORDER: [&str; 9] = [
+const ORDER: [&str; 10] = [
     "Story",
+    "Persona",
     "Acceptance Criteria",
     "Test Plan",
     "Out of Scope",
@@ -176,6 +178,43 @@ mod tests {
             .get("Changelog")
             .string()
             .ends_with("- 2026-12-01 edited sections Notes, Test Plan \u{2014} review"));
+    }
+
+    #[test]
+    fn persona_is_written_after_story_and_named_in_the_changelog() {
+        let edits = [
+            (
+                "Persona".to_owned(),
+                "- Who: buyer\n- Sign in as: N/A\n- Playbook: derive\n- Success: receipt"
+                    .to_owned(),
+            ),
+            ("Notes".to_owned(), "A note.".to_owned()),
+        ];
+        let (next, line) =
+            replace(&story("refined"), &edits, Some("review"), "2026-12-01").unwrap();
+        assert_eq!(
+            names(&next),
+            [
+                "Story",
+                "Persona",
+                "Acceptance Criteria",
+                "Notes",
+                "Changelog"
+            ]
+        );
+        assert_eq!(
+            next.get("sections").get("Persona").string(),
+            "- Who: buyer\n- Sign in as: N/A\n- Playbook: derive\n- Success: receipt"
+        );
+        assert_eq!(line, "edited sections Persona, Notes — review");
+        let text = lenient_story::serialize(&next);
+        let story_at = text.find("## Story\n").unwrap();
+        let persona_at = text.find("## Persona\n").unwrap();
+        let criteria_at = text.find("## Acceptance Criteria\n").unwrap();
+        assert!(story_at < persona_at && persona_at < criteria_at, "{text}");
+        assert!(text
+            .trim_end()
+            .ends_with("- 2026-12-01 edited sections Persona, Notes — review"));
     }
 
     #[test]

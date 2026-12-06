@@ -1112,6 +1112,14 @@ fn without_write_no_write_tool_is_listed_and_a_write_call_is_an_unknown_tool() {
         json!(["id", "expected_sha256"])
     );
     assert!(update["inputSchema"]["properties"]["sections"].is_object());
+    assert_eq!(
+        update["inputSchema"]["properties"]["sections"]["maxProperties"],
+        7
+    );
+    assert!(update["description"]
+        .as_str()
+        .unwrap()
+        .contains("Story, Persona, Acceptance Criteria"));
     let note = tools.iter().find(|t| t["name"] == "story_note").unwrap();
     assert_eq!(note["annotations"]["idempotentHint"], false);
     let create = tools.iter().find(|t| t["name"] == "story_create").unwrap();
@@ -1464,6 +1472,7 @@ fn story_update_replaces_named_sections_and_names_them_in_the_changelog() {
         "story_update",
         json!({"id": "ST-009", "expected_sha256": before, "sections": {
             "Acceptance Criteria": criteria,
+            "Persona": "- Who: buyer\n- Sign in as: N/A\n- Playbook: derive\n- Success: receipt",
             "Notes": "New note.",
         }}),
     );
@@ -1472,11 +1481,11 @@ fn story_update_replaces_named_sections_and_names_them_in_the_changelog() {
     assert_eq!(content["status"], "updated", "{result}");
     assert_eq!(
         content["audit"]["fields"],
-        json!(["Acceptance Criteria", "Notes"])
+        json!(["Acceptance Criteria", "Persona", "Notes"])
     );
     assert_eq!(
         content["audit"]["changelog"],
-        "edited sections Acceptance Criteria, Notes"
+        "edited sections Acceptance Criteria, Persona, Notes"
     );
     let shown = structured(&server.tool("story_show", json!({"id": "ST-009"}))).clone();
     let body = |heading: &str| {
@@ -1489,12 +1498,17 @@ fn story_update_replaces_named_sections_and_names_them_in_the_changelog() {
             .unwrap_or(Value::Null)
     };
     assert_eq!(body("Acceptance Criteria"), criteria, "{shown}");
+    assert_eq!(
+        body("Persona"),
+        "- Who: buyer\n- Sign in as: N/A\n- Playbook: derive\n- Success: receipt",
+        "{shown}"
+    );
     assert_eq!(body("Notes"), "New note.", "{shown}");
     let saved = fixture.read("backlog/ST-009.md");
     assert!(
         saved
             .trim_end()
-            .ends_with("edited sections Acceptance Criteria, Notes"),
+            .ends_with("edited sections Acceptance Criteria, Persona, Notes"),
         "the entry is appended last: {saved}"
     );
     assert!(

@@ -26,6 +26,16 @@ test('github card text is one paste-ready block', () => {
   assert.match(text, /^\*\*Title:\*\* Reset password via email\n\*\*Labels:\*\* `story` `size:3` `value:8` `epic:EP-1`\n\nAs a registered user/);
 });
 
+test('tracker cards keep the local Persona section out of the issue body', () => {
+  const card = renderCard(story({ sections: {
+    Story: 'As a shopper, I want x, so that y.',
+    Persona: '- Who: shopper\n- Sign in as: N/A\n- Playbook: derive',
+    Notes: 'Keep this.',
+  } }), 'github');
+  assert.doesNotMatch(card.body, /Persona/);
+  assert.match(card.body, /### Notes\nKeep this\./);
+});
+
 test('cards omit sections and labels that have no content', () => {
   const card = renderCard(story({ size: undefined, value: undefined, sections: { Story: 'As a shopper, I want x, so that y.' } }), 'github');
   assert.deepEqual(card.labels, ['story']);

@@ -53,6 +53,8 @@ pub(crate) struct Context<'a> {
     pub(crate) declared: Option<&'a [String]>,
     /// `team.refinedStaleDays`; `None` means [`refined::STALE_DAYS`].
     pub(crate) refined_stale_days: Option<u64>,
+    /// Whether `definitionOfReady` requires a Persona, making persona lint errors.
+    pub(crate) persona_required: bool,
     /// Story ids on other branches, such as an open `story-time/<id>` proposal (ST-207). A link
     /// to one of them is a warning, not an error, until it merges.
     pub(crate) unmerged: Option<&'a [String]>,
@@ -66,7 +68,7 @@ struct Rule {
     check: fn(&Js, &Context) -> Found,
 }
 
-const RULES: [Rule; 23] = [
+const RULES: [Rule; 25] = [
     rule("title.present", "N", title_present),
     rule("statement.format", "V", statement_format),
     rule("statement.benefit", "V", statement_benefit),
@@ -75,6 +77,8 @@ const RULES: [Rule; 23] = [
     rule("ac.gherkin", "T", ac_gherkin),
     rule("ac.vague", "T", ac_vague),
     rule("ac.count", "S", ac_count),
+    rule("persona.playbook", "T", persona_playbook),
+    rule("ac.verify", "T", ac_verify),
     rule("size.estimated", "E", size_estimated),
     rule("size.small", "S", size_small),
     rule("value.scored", "V", value_scored),
@@ -386,6 +390,126 @@ fn ac_count(s: &Js, _: &Context) -> Found {
     warn(format!(
         "{n} acceptance criteria (> {AC_MAX}). The story is probably several stories; consider story-split."
     ))
+}
+
+/// ST-250: only refined/ready story|bug cards that already carry a persona field
+/// are asked for the agent-facing Persona and AC verify commands.
+fn agent_verifiable(s: &Js) -> bool {
+    let kind = match s.get("type") {
+        Js::Str(kind) => kind.as_str(),
+        _ => "",
+    };
+    let persona = match s.get("persona") {
+        Js::Str(persona) => trim(persona),
+        _ => "",
+    };
+    matches!(s.get("status").string().as_str(), "refined" | "ready")
+        && matches!(kind, "" | "story" | "bug")
+        && !persona.is_empty()
+}
+
+fn persona_finding(ctx: &Context, message: String) -> Found {
+    let severity = if ctx.persona_required {
+        Severity::Error
+    } else {
+        Severity::Warning
+    };
+    Ok(vec![(severity, message)])
+}
+
+fn persona_playbook(s: &Js, ctx: &Context) -> Found {
+    if !agent_verifiable(s) {
+        return none();
+    }
+    let body = section(s, "Persona");
+    if matches!(body, Js::Undefined) {
+        return persona_finding(
+            ctx,
+            "Persona section is missing. Name who to test as and a Playbook path or `derive`."
+                .into(),
+        );
+    }
+    let body = body.string();
+    let line = lines(&body).into_iter().find_map(|line| {
+        let line = trim(line);
+        let line = line
+            .strip_prefix("- ")
+            .or_else(|| line.strip_prefix("* "))
+            .unwrap_or(line);
+        let (key, value) = line.split_once(':')?;
+        key.trim()
+            .eq_ignore_ascii_case("playbook")
+            .then(|| trim(value).to_owned())
+    });
+    let Some(value) = line else {
+        return persona_finding(
+            ctx,
+            "Persona has no Playbook line. Name an existing playbook path or `derive`.".into(),
+        );
+    };
+    if value.is_empty() || value.to_ascii_lowercase().contains("todo") {
+        return persona_finding(
+            ctx,
+            "Persona still has a TODO Playbook. Name an existing path, `derive`, or N/A.".into(),
+        );
+    }
+    none()
+}
+
+/// An AC's `verify:` may sit on the criterion line or on any indented line below it.
+fn ac_verify(s: &Js, ctx: &Context) -> Found {
+    if !agent_verifiable(s) {
+        return none();
+    }
+    let raw = match section(s, "Acceptance Criteria") {
+        Js::Undefined => String::new(),
+        v => v.string(),
+    };
+    let items: Vec<&str> = lines(&raw)
+        .into_iter()
+        .filter(|line| LIST_ITEM.is_match(line))
+        .collect();
+    let base = criterion_level::base(items.iter().copied());
+    let has_verify = |line: &str| line.contains("verify:") || line.contains("(test:");
+    let mut missing = Vec::new();
+    let mut current: Option<usize> = None;
+    let mut verified = Vec::new();
+    for line in lines(&raw) {
+        let is_criterion = criterion_level::indent(line) == base
+            && LIST_ITEM.captures(line).is_some_and(|m| m.get(1).is_some());
+        if is_criterion {
+            current = Some(verified.len());
+            verified.push(has_verify(line));
+        } else if let Some(index) = current {
+            if has_verify(line) {
+                verified[index] = true;
+            }
+        }
+    }
+    for (index, ok) in verified.iter().enumerate() {
+        if !ok {
+            missing.push(index + 1);
+        }
+    }
+    if missing.is_empty() {
+        return none();
+    }
+    let list = missing
+        .iter()
+        .map(|n| n.to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let severity = if ctx.persona_required {
+        Severity::Error
+    } else {
+        Severity::Warning
+    };
+    Ok(vec![(
+        severity,
+        format!(
+            "AC {list} has no pasteable verify: command (or (test: …)). Add one so an agent can run it."
+        ),
+    )])
 }
 
 fn size_estimated(s: &Js, _: &Context) -> Found {
@@ -852,6 +976,7 @@ pub fn run(args: &[String]) -> Result<(String, u8), Failure> {
         org: None,
         declared: None,
         refined_stale_days: refined_stale_days(&settings),
+        persona_required: persona_required(&settings),
         unmerged: Some(&unmerged),
     };
     let mut results = Vec::new();
@@ -989,6 +1114,19 @@ pub(crate) fn refined_stale_days(settings: &serde_json::Value) -> Option<u64> {
     settings["team"]["refinedStaleDays"]
         .as_f64()
         .map(|n| n as u64)
+}
+
+/// True when any `definitionOfReady` line asks for persona/verify evidence.
+pub(crate) fn persona_required(settings: &serde_json::Value) -> bool {
+    settings["definitionOfReady"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|line| line.as_str())
+        .any(|line| {
+            line.split(|c: char| !c.is_ascii_alphabetic())
+                .any(|word| word.eq_ignore_ascii_case("persona"))
+        })
 }
 
 #[cfg(test)]

@@ -73,6 +73,7 @@ pub fn run(args: &[String]) -> Result<String, Failure> {
             &dir,
             &loaded.root,
             None,
+            lint::persona_required(&settings),
         )
         .map_err(|refusal| match refusal {
             Refusal::Immutable(key) => format!("Field \"{key}\" cannot be set directly."),
@@ -162,6 +163,7 @@ pub(crate) struct Change {
 
 /// `updateStory`: the story with each change coerced, a move to `ready` gated on the lint
 /// unless forced, and one changelog line dated today. The caller saves it.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn apply(
     current: &Js,
     changes: &[(String, String)],
@@ -170,6 +172,7 @@ pub(crate) fn apply(
     dir: &Path,
     root: &Path,
     org: Option<&OrgIndex>,
+    persona_required: bool,
 ) -> Result<Change, Refusal> {
     let mut next = current.props().to_vec();
     for (key, raw) in changes {
@@ -192,6 +195,7 @@ pub(crate) fn apply(
             stories: Some(&stories),
             root: Some(root),
             org,
+            persona_required,
             unmerged: Some(&unmerged),
             ..Context::default()
         };

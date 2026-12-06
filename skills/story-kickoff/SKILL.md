@@ -1,6 +1,6 @@
 ---
 name: story-kickoff
-description: Start work on a picked story by turning its acceptance criteria into an ordered red-green-refactor test list, identifying the ports and adapters the change touches, naming the branch, and writing a Test Plan into the story — before any production code. Use when the user says "start ST-xxx", "kick off", "let's build this story", or right after story-pick.
+description: Start work on a picked story by turning its acceptance criteria into an ordered red-green-refactor test list, identifying the ports and adapters the change touches, naming the branch, and filling the Persona and a verify command per AC before production code. Use when the user says "start ST-xxx", "kick off", "let's build this story", or right after story-pick.
 ---
 
 # Story Kickoff
@@ -73,35 +73,38 @@ Read the code the story touches. Name:
   mid-way and asserts the system is restored.
 - **What not to touch.** Keep the diff to this story's criteria.
 
-## 4. Write the Test Plan into the story
+## 4. Fill Persona and AC verify commands
 
-Add a `## Test Plan` section to `backlog/<id>.md`:
+Before production code, make `backlog/<id>.md` name who to test as and how. Fill
+`## Persona` with Who, Sign in as (no password or secret), Playbook, and Success,
+or write `N/A` with the reason. Prefer an existing playbook path when one fits.
+Otherwise set `Playbook: derive`. Derive from the AC text and `## User journey`
+when present: expand them into ordered checks, with no parallel narrative plan.
 
+Every AC needs a pasteable `verify:` line indented under the criterion (or
+`(test: …)`). Use the test names from step 2, for example:
+
+```markdown
+- [ ] Given an expired link, when I open it, then I see "link expired" and can request a new one.
+  verify: `cargo test --locked --test reset_contract expired_token_yields_link_expired`
 ```
-## Test Plan
-Branch: story/ST-012-reset-password-link
-Seams: PasswordResetService (domain), ResetTokenRepository (new port + in-memory fake), Mailer (existing port)
-- [ ] AC1 → e2e: "requesting a reset emails a single-use link" (red until done)
-- [ ] AC1 → unit: "token expires after 30 minutes"
-- [ ] AC1 → unit: "token is single-use"
-- [ ] AC2 → unit: "expired token yields LinkExpired"
-- [ ] contract: ResetTokenRepository (in-memory, postgres)
-```
 
-Record the test-plan note through the configured Story Time interface. Do not
-use a status change here to start work without the admission from step 1.
+A `## Test Plan` section is optional for humans, not a kickoff requirement.
+Record the Persona and verify-line note through the configured Story Time
+interface. Do not use a status change here to start work without the admission
+from step 1.
 
 ## 5. Hand off
 
-Create the branch. Write the **first** test from the plan, run it with
-`project.testCommand` from `story config` (or the repo's usual command), and show
-that it fails for the right reason (an assertion, not a typo or import
+Create the branch. Write the **first** test named by an AC `verify:` line, run it
+with `project.testCommand` from `story config` (or the repo's usual command), and
+show that it fails for the right reason (an assertion, not a typo or import
 error). Then stop and hand over, or continue the red-green-refactor loop if
 the user asked you to build it:
 
 - **Red.** One failing test.
 - **Green.** The least code that passes it.
 - **Refactor.** With everything green, clean up. Keep SOLID boundaries.
-- Tick the plan item. Commit. Next test.
+- Commit. Next test.
 
-When every plan item is ticked, use the **story-accept** skill.
+When every AC `verify:` command passes, use the **story-accept** skill.

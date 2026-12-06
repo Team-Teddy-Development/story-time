@@ -35,6 +35,8 @@ Every `error` blocks. Route each one to the skill that fixes it:
 |---|---|
 | `statement.*` | **story-edit** skill |
 | `ac.present`, `ac.gherkin`, `ac.vague` | **acceptance-criteria** skill |
+| `persona.playbook` | **story-edit** skill: fill `## Persona`, or use `N/A`; name an existing playbook path or `derive` |
+| `ac.verify` | **acceptance-criteria** skill: add a pasteable `verify:` line (or `(test: …)`) to each AC |
 | `size.estimated`, `value.scored` | **story-estimate** skill |
 | `size.small`, `ac.count` | **story-split** skill |
 | `independent.deps` | Resolve the dependency, or sequence the work |
