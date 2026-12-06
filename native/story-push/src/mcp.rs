@@ -2320,7 +2320,7 @@ impl Kind {
             Kind::Sections => json!({
                 "type": "object",
                 "minProperties": 1,
-                "maxProperties": 6,
+                "maxProperties": 7,
                 "additionalProperties": {"type": "string", "maxLength": 20000},
             }),
             Kind::Proposals => json!({
@@ -2414,7 +2414,7 @@ impl Kind {
                     })
             }
             (Kind::Sections, Value::Object(sections)) => {
-                (1..=6).contains(&sections.len())
+                (1..=7).contains(&sections.len())
                     && sections
                         .values()
                         .all(|v| v.as_str().is_some_and(|t| t.chars().count() <= 20000))
@@ -2747,7 +2747,7 @@ const TOOLS: [Tool; 17] = [
             idempotent: true,
             open_world: false,
         },
-        description: "Set story fields as `story set` does, and replace named sections (Story, Acceptance Criteria, Test Plan, Out of Scope, Notes, To plan), given the SHA-256 from story_show. Refuses status=done until every criterion is ticked and ## Evidence is filled, as story-accept leaves it. Writes the local file only; publish.next names the push step.",
+        description: "Set story fields as `story set` does, and replace named sections (Story, Persona, Acceptance Criteria, Test Plan, Out of Scope, Notes, To plan), given the SHA-256 from story_show. Refuses status=done until every criterion is ticked and ## Evidence is filled, as story-accept leaves it. Writes the local file only; publish.next names the push step.",
         fields: &[
             REPOSITORY,
             ID,
