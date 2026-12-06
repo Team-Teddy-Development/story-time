@@ -25,6 +25,19 @@ Agree on these with the user before mapping. Ask if they aren't given:
 - **Outcome.** What changes for the business when this ships. One sentence.
 - **Boundary.** Where the journey starts and ends.
 
+## Japanese delivery models
+
+Canonical definitions live in varsity-home ADRs 0017 to 0029. Story Time applies the delivery subset.
+
+- **Fu** (home 0017). For an epic, name the large problem before the backbone. Write these two
+  lines under the framing:
+  - `Problem:` one sentence naming the problem that stays unsolved without this epic.
+  - `Measure:` the number that moves when it is solved.
+- **Ringi** (home 0019). When the map reverses an accepted decision, record `consulted:` with the
+  reviewers and what each objection changed. Start the slice only after that record closes.
+- **Ma** (home 0029). A contested map records `opened:` and `interval:` before the slice is cut.
+  Read comments that arrive in the interval before the final map.
+
 ## 2. Backbone
 
 List the user's **activities** left to right, in the order they happen

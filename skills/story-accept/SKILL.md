@@ -25,6 +25,17 @@ Run `story show <id>`. For each acceptance criterion, find evidence:
 Unproven is unmet. Do not accept a criterion because the code looks like it
 handles it.
 
+## Japanese delivery models
+
+Canonical definitions live in varsity-home ADRs 0017 to 0029.
+
+- **Gemba** (home 0026). For an operational or user-facing criterion, the evidence comes from the
+  running surface, not only a test report. Record `Observation:` with the date, the command or URL,
+  and what happened. A screenshot counts when it shows the live surface and the data.
+- **Wabi-sabi** (home 0027). A known imperfection may stay accepted only when the story records the
+  imperfection, the reason acceptance costs less than repair, and the `review condition` that ends
+  the acceptance. An accepted imperfection without a review condition is a gap.
+
 ## 2. Definition of Done
 
 The defaults below, plus every line in `definitionOfDone` from
