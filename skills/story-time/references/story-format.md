@@ -28,9 +28,20 @@ updated: 2026-11-04
 ## Story
 As a registered user, I want to reset my password via an emailed link, so that I can regain access without contacting support.
 
+## Persona
+- Who: registered user
+- Sign in as: UAT role `fan` (no password; the secret stays in the repo persona store)
+- Playbook: derive
+  Or give an existing path, such as `docs/runbooks/password-reset.md`.
+  `derive` means **story-kickoff** writes each AC's `verify:` line from the
+  criterion and `## User journey` when present.
+- Success: the user receives one single-use link and can sign in with the new password
+
 ## Acceptance Criteria
 - [ ] Given a registered email, when I request a reset, then a single-use link valid for 30 minutes is emailed.
+  verify: `cargo test --locked --test reset_contract requesting_a_reset_emails_a_single_use_link`
 - [ ] Given an expired link, when I open it, then I see "link expired" and can request a new one.
+  verify: `cargo test --locked --test reset_contract expired_token_yields_link_expired`
 
 ## Notes
 Conversation, decisions, estimate rationale, links to designs.
@@ -39,12 +50,32 @@ Conversation, decisions, estimate rationale, links to designs.
 - SMS reset (ST-020)
 
 ## Test Plan
-Written by story-kickoff.
+Optional human planning notes only. Agents do not need this section: kickoff
+writes `verify:` on each AC, and accept records the run under `## Evidence`.
+
+## Evidence
+Required at accept, with one block per AC:
+
+### AC1
+verify: `cargo test --locked --test reset_contract requesting_a_reset_emails_a_single_use_link`
+commit: `abc1234`
+observed: `test result: ok. 1 passed; 0 failed`
+
+### AC2
+verify: `cargo test --locked --test reset_contract expired_token_yields_link_expired`
+commit: `abc1234`
+observed: `test result: ok. 1 passed; 0 failed`
 
 ## Changelog
 - 2026-11-01 created
 - 2026-11-04 set size=3 — planning poker, anchors ST-003 (2) and ST-007 (5)
 ```
+
+`story-kickoff` requires a filled `## Persona` (or `N/A`) before build. On
+`Playbook: derive`, it writes `verify:` on each AC from the criterion and
+`## User journey` when present. `story-ready` routes `persona.playbook` and
+`ac.verify` lint findings. `story-accept` refuses done until `## Evidence`
+holds one block per AC with the command, commit SHA, and observed output.
 
 `sprint:` puts the story in a sprint. Set it with `story set <id> sprint=2026-S23`
 (or `story_update`), which logs `set sprint=2026-S23` in the changelog; `sprint=`

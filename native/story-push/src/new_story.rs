@@ -16,6 +16,10 @@ use std::path::Path;
 
 pub(crate) const TYPES: [&str; 4] = ["story", "spike", "bug", "chore"];
 const STATEMENT_TODO: &str = "TODO: As a <persona>, I want <goal>, so that <benefit>.";
+const PERSONA_TODO: &str = "- Who: TODO: name who to test as (the product user)\n\
+     - Sign in as: TODO: role or account, no secrets (or N/A)\n\
+     - Playbook: TODO: path to an existing playbook, or derive\n\
+     - Success: TODO: the observable outcome for this persona";
 
 pub fn run(args: &[String]) -> Result<String, Failure> {
     let flags = Flags::parse(args)?;
@@ -120,6 +124,7 @@ pub(crate) fn create(
     } else {
         let statement = flags.value("statement").unwrap_or(STATEMENT_TODO);
         sections.push(("Story".into(), text(statement)));
+        sections.push(("Persona".into(), text(PERSONA_TODO)));
         if !bullets.is_empty() {
             sections.push(("Acceptance Criteria".into(), text(&bullets)));
         }

@@ -666,3 +666,147 @@ fn a_dependency_on_an_unmerged_branch_warns_and_an_unknown_one_errors() {
     assert_eq!(unknown.len(), 1, "{report}");
     assert_eq!(unknown[0]["severity"], "error", "{report}");
 }
+
+/// ST-250: a refined story with `persona:` must name a playbook and give every AC a
+/// pasteable verify command. `definitionOfReady` mentioning persona makes both errors.
+fn native_lint(s: &Sandbox, id: &str) -> serde_json::Value {
+    let out = Command::new(env!("CARGO_BIN_EXE_story"))
+        .args(["lint", id, "--json"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap())
+        .env("HOME", &s.0)
+        .current_dir(&s.0)
+        .output()
+        .unwrap();
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+fn rules(report: &serde_json::Value) -> Vec<(&str, &str)> {
+    report[0]["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (f["rule"].as_str().unwrap(), f["severity"].as_str().unwrap()))
+        .collect()
+}
+
+fn persona_fixture(s: &Sandbox, id: &str, persona: Option<&str>, sections: &[(&str, &str)]) {
+    let persona = persona
+        .map(|p| format!("persona: {p}\n"))
+        .unwrap_or_default();
+    s.story(
+        id,
+        &format!("title: Agent-verifiable\n{SCORED}\n{persona}"),
+        sections,
+    );
+}
+
+#[test]
+fn persona_playbook_and_ac_verify_warn_on_a_refined_story() {
+    let s = Sandbox::new();
+    persona_fixture(
+        &s,
+        "ST-001",
+        Some("billing admin"),
+        &[
+            ("Story", GOOD_STORY),
+            (
+                "Acceptance Criteria",
+                "- [ ] Given an invoice, when I export, then a CSV row is written.\n  verify: `cargo test --locked --test export_contract`\n- [ ] Given a timeout, when I export, then I see an error.",
+            ),
+            (
+                "Persona",
+                "- Who: billing admin\n- Sign in as: N/A\n- Playbook: TODO\n- Success: TODO",
+            ),
+        ],
+    );
+    let report = native_lint(&s, "ST-001");
+    let found = rules(&report);
+    assert!(found.contains(&("persona.playbook", "warning")), "{report}");
+    assert!(found.contains(&("ac.verify", "warning")), "{report}");
+}
+
+#[test]
+fn a_playbook_reference_or_derive_and_verify_on_each_ac_are_ready() {
+    for (n, (playbook, second)) in [
+        (
+            "docs/runbooks/export.md",
+            "(test: `cargo test --test export_contract`)",
+        ),
+        ("derive", "verify: `cargo test --locked`"),
+        ("N/A", "verify: `cargo test --locked`"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let s = Sandbox::new();
+        let persona = format!(
+            "- Who: billing admin\n- Sign in as: N/A\n- Playbook: {playbook}\n- Success: CSV downloads"
+        );
+        let criteria = format!(
+            "- [ ] Given an invoice, when I export, then a CSV row is written.\n  verify: `cargo test --locked`\n- [ ] Given a timeout, when I export, then I see an error. {second}"
+        );
+        persona_fixture(
+            &s,
+            "ST-001",
+            Some("billing admin"),
+            &[
+                ("Story", GOOD_STORY),
+                ("Acceptance Criteria", &criteria),
+                ("Persona", &persona),
+            ],
+        );
+        let report = native_lint(&s, "ST-001");
+        let found = rules(&report);
+        assert!(
+            !found
+                .iter()
+                .any(|(rule, _)| matches!(*rule, "persona.playbook" | "ac.verify")),
+            "case {n}: {report}"
+        );
+    }
+}
+
+#[test]
+fn persona_lint_skips_drafts_spikes_and_stories_without_a_persona_field() {
+    let cases = [
+        ("ST-001", "status: draft\ntype: story\npersona: billing admin\nsize: 3\nvalue: 5\ntime_criticality: 3\nrisk_reduction: 2"),
+        ("ST-002", "status: ready\ntype: spike\npersona: billing admin\ntimebox: 1d"),
+        ("ST-003", SCORED),
+    ];
+    for (id, frontmatter) in cases {
+        let s = Sandbox::new();
+        s.story(
+            id,
+            &format!("title: Skipped\n{frontmatter}"),
+            &[("Story", GOOD_STORY), ("Acceptance Criteria", GOOD_AC)],
+        );
+        let report = native_lint(&s, id);
+        let found = rules(&report);
+        assert!(
+            !found
+                .iter()
+                .any(|(rule, _)| matches!(*rule, "persona.playbook" | "ac.verify")),
+            "{id}: {report}"
+        );
+    }
+}
+
+#[test]
+fn definition_of_ready_mentioning_persona_makes_the_new_findings_errors() {
+    let s = Sandbox::new();
+    s.write(
+        ".story-time/settings.json",
+        r#"{"tracker":"files","sync":"off","definitionOfReady":["Persona and verify are required"]}"#,
+    );
+    persona_fixture(
+        &s,
+        "ST-001",
+        Some("billing admin"),
+        &[("Story", GOOD_STORY), ("Acceptance Criteria", GOOD_AC)],
+    );
+    let report = native_lint(&s, "ST-001");
+    let found = rules(&report);
+    assert!(found.contains(&("persona.playbook", "error")), "{report}");
+    assert!(found.contains(&("ac.verify", "error")), "{report}");
+}

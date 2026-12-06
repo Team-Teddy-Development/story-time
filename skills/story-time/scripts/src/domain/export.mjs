@@ -4,7 +4,7 @@
 import { acceptanceCriteria } from './story.mjs';
 import { wsjf } from './wsjf.mjs';
 
-const INTERNAL_SECTIONS = new Set(['Story', 'Question', 'Exit Criteria', 'Acceptance Criteria', 'Changelog', 'Test Plan']);
+const INTERNAL_SECTIONS = new Set(['Story', 'Persona', 'Question', 'Exit Criteria', 'Acceptance Criteria', 'Changelog', 'Test Plan']);
 
 // --- shared helpers ---
 

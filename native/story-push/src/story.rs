@@ -26,6 +26,7 @@ const KEY_ORDER: &[&str] = &[
 ];
 const INTERNAL: &[&str] = &[
     "Story",
+    "Persona",
     "Question",
     "Exit Criteria",
     "Acceptance Criteria",
@@ -643,7 +644,7 @@ mod tests {
         crate::lenient_story::parse(text).unwrap().to_value()
     }
     fn story() -> Value {
-        reread("---\nid: ST-001\ntitle: Reset password\nstatus: ready\ntype: story\nepic: EP-1\nvalue: 8\ntime_criticality: 5\nrisk_reduction: 3\nsize: 3\ndepends_on: []\n---\n\n## Story\nAs a user, I want reset.\n\n## Acceptance Criteria\n- [ ] Given email <exists>\n* [X] Given token & valid\n\n## Notes\nKeep this.\n\n## Out of Scope\n- SMS reset\n\n## Changelog\n- 2026-11-02 created\n")
+        reread("---\nid: ST-001\ntitle: Reset password\nstatus: ready\ntype: story\nepic: EP-1\nvalue: 8\ntime_criticality: 5\nrisk_reduction: 3\nsize: 3\ndepends_on: []\n---\n\n## Story\nAs a user, I want reset.\n\n## Acceptance Criteria\n- [ ] Given email <exists>\n* [X] Given token & valid\n\n## Persona\n- Who: user\n- Sign in as: N/A\n- Playbook: derive\n- Success: signs in\n\n## Notes\nKeep this.\n\n## Out of Scope\n- SMS reset\n\n## Changelog\n- 2026-11-02 created\n")
     }
     fn field(card: &Value, name: &str) -> Value {
         card["fields"]
@@ -673,6 +674,7 @@ mod tests {
             [
                 "Story",
                 "Acceptance Criteria",
+                "Persona",
                 "Notes",
                 "Out of Scope",
                 "Changelog"
@@ -746,6 +748,10 @@ mod tests {
         assert!(body.contains("### Acceptance Criteria\n- [ ] Given email"));
         assert!(body.contains("### Notes\nKeep this."));
         assert!(!body.contains("Changelog"));
+        assert!(
+            !body.contains("Persona"),
+            "the card keeps the persona local: {body}"
+        );
         assert!(body.ends_with("<sub>story-time ST-001 · WSJF 5.33</sub>"));
         let gt = render_card(&s, "gitea", &json!({})).unwrap();
         assert_eq!(gt["body"], gh["body"]);
