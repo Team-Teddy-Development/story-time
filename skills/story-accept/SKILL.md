@@ -14,16 +14,27 @@ and Definition of Done evidence. Future forecast groups remain forecasts.
 
 ## 1. Gather evidence
 
-Run `story show <id>`. For each acceptance criterion, find evidence:
+Run `story show <id>`. For each acceptance criterion, run its `verify:` command
+(or `(test: …)`) and record one `## Evidence` block with the exact command,
+commit SHA, and observed output:
+
+```markdown
+## Evidence
+### AC1
+verify: `cargo test --locked --test reset_contract requesting_a_reset_emails_a_single_use_link`
+commit: `abc1234`
+observed: `test result: ok. 1 passed; 0 failed`
+```
 
 | Evidence | Counts when |
 |---|---|
-| A passing automated test named in the Test Plan | You ran it, or CI ran it on the final commit |
+| A passing automated test from the AC's `verify:` | You ran it, or CI ran it on the final commit; record command, SHA, and output |
 | A demo or manual check | You ran it and recorded the steps and the result |
-| A screenshot or recording | For visual criteria, attached or linked |
+| A screenshot or recording | For visual criteria, attached or linked, with the command or steps that produced it |
 
-Unproven is unmet. Do not accept a criterion because the code looks like it
-handles it.
+`## Test Plan` is optional and is not the source of required evidence. Refuse
+`done` while any AC lacks its Evidence block. Unproven is unmet. Do not accept a
+criterion because the code looks like it handles it.
 
 ## 2. Definition of Done
 
@@ -31,8 +42,9 @@ The defaults below, plus every line in `definitionOfDone` from
 `story config`. If the team has its own list elsewhere (`CLAUDE.md`,
 `CONTRIBUTING.md`), use that too:
 
-- [ ] Every acceptance criterion has evidence.
-- [ ] Every Test Plan item is ticked. The suite is green on the final commit.
+- [ ] Every acceptance criterion has an Evidence block and its `verify:` passes.
+- [ ] Any optional Test Plan items are ticked. The suite is green on the final commit.
+- [ ] The real path is exercised: CLI, UI, or API, not only unit-level coverage.
 - [ ] The change is reviewed and merged, or the PR is ready with no
       unresolved review threads.
 - [ ] No new lint, type, or security findings.
