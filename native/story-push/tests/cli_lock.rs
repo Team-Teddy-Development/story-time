@@ -101,7 +101,7 @@ fn cli_writes_wait_for_the_repository_lock() {
             String::from_utf8_lossy(&refused.stderr),
             format!(
                 "Another process held the repository write lock on {} for 3 seconds. Wait for it to finish, then rerun the command.\n",
-                root.display()
+                root.canonicalize().unwrap().display()
             ),
             "{args:?}"
         );
