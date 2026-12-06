@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 use serde_json::{json, Value};
 use std::{
     fs,
