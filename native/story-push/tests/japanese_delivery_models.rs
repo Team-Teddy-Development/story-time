@@ -1,5 +1,5 @@
 //! ST-258: the Japanese delivery models attach to Story Time's lifecycle without
-//! breaking Node lint parity. varsity-home owns the canonical 13 ADRs.
+//! breaking Node lint parity. Home owns the canonical 13 ADRs.
 
 use std::{fs, path::PathBuf};
 
@@ -24,7 +24,7 @@ fn the_adr_maps_the_delivery_subset_to_the_canonical_home_adrs() {
     let adr = repo_file("docs/adr/0010-japanese-delivery-models.md");
     for required in [
         "Accepted by the owner on 2026-12-05",
-        "varsity-home",
+        "home",
         "0017",
         "0029",
         "**story-map**",

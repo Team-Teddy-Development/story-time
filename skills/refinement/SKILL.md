@@ -72,7 +72,7 @@ and review; never remove the hash guard to make a stale request pass.
 
 ## Japanese delivery models
 
-Canonical definitions live in varsity-home ADRs 0017 to 0029.
+Canonical definitions live in the home ADRs 0017 to 0029.
 
 - **Ringi** (home 0019). A refinement that reverses an accepted decision or changes a cross-story
   contract records `consulted:` with each reviewer and the change their objection caused. No

@@ -2,11 +2,11 @@
 
 ## Status
 
-Accepted by the owner on 2026-12-05. The owner asked which of the 13 Japanese cultural models belong in Story Time as well as varsity-home.
+Accepted by the owner on 2026-12-05. The owner asked which of the 13 Japanese cultural models belong in Story Time as well as home.
 
 ## Context
 
-varsity-home owns the canonical 13 concepts, one ADR each from `0017` to `0029`, with a registry that generates them. Story Time owns the delivery lifecycle: framing, refinement, kickoff, build, acceptance, and retrospective. A concept helps only if it changes what a delivery skill does at one of those points.
+Home owns the canonical 13 concepts, one ADR each from `0017` to `0029`, with a registry that generates them. Story Time owns the delivery lifecycle: framing, refinement, kickoff, build, acceptance, and retrospective. A concept helps only if it changes what a delivery skill does at one of those points.
 
 Story Time also has a compatibility contract. `story lint` must match the Node CLI output byte for byte. Several concepts need judgment, and a per-story lint code for them would be false precision. So this repository does not copy home's `jp.*` lint rules.
 

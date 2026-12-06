@@ -27,7 +27,7 @@ handles it.
 
 ## Japanese delivery models
 
-Canonical definitions live in varsity-home ADRs 0017 to 0029.
+Canonical definitions live in the home ADRs 0017 to 0029.
 
 - **Gemba** (home 0026). For an operational or user-facing criterion, the evidence comes from the
   running surface, not only a test report. Record `Observation:` with the date, the command or URL,

@@ -55,7 +55,7 @@ the **story-split** skill and list which criteria would form each child.
 
 ## Japanese delivery models
 
-Canonical definitions live in varsity-home ADRs 0017 to 0029.
+Canonical definitions live in the home ADRs 0017 to 0029.
 
 - **Omotenashi** (home 0022). For a user-facing story, add one criterion for the guest's recovery.
   Name what the person does when the input is wrong, the network fails, or the state is empty, and

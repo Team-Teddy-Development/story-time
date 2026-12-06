@@ -93,7 +93,7 @@ use a status change here to start work without the admission from step 1.
 
 ## Japanese delivery models
 
-Canonical definitions live in varsity-home ADRs 0017 to 0029.
+Canonical definitions live in the home ADRs 0017 to 0029.
 
 - **Root cause** (home 0018). For a bug, name the `first wrong state` before the first test. Trace
   the symptom back to the first place the system produced a wrong value, and put the regression test

@@ -27,7 +27,7 @@ Agree on these with the user before mapping. Ask if they aren't given:
 
 ## Japanese delivery models
 
-Canonical definitions live in varsity-home ADRs 0017 to 0029. Story Time applies the delivery subset.
+Canonical definitions live in the home ADRs 0017 to 0029. Story Time applies the delivery subset.
 
 - **Fu** (home 0017). For an epic, name the large problem before the backbone. Write these two
   lines under the framing:

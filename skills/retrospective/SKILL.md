@@ -55,7 +55,7 @@ A previous action without a decision stays on the list. Do not drop it.
 
 ## Japanese delivery models
 
-Canonical definitions live in varsity-home ADRs 0017 to 0029.
+Canonical definitions live in the home ADRs 0017 to 0029.
 
 - **Hansei-kai** (home 0021). A retrospective is a Hansei-kai. Run it after success as well as
   failure. Record `## What was missing`. `No problems` is not a complete answer: name the target
